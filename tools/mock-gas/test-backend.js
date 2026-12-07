@@ -57,6 +57,27 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   check('完賽後重新建立 → 新 session、自由跑、token 不變', rr.runner.sess === reg2.runner.sess + 1 && rr.runner.mode === 'free' && rr.token === token, rr.runner);
   check('新 session 看不到舊位置', (await get('?r=' + id + '&after=1')).points.length === 0);
 
+  console.log('2b. 起跑偵測保險');
+  // GPX 起點與實際起跑線差 400 m（往北偏）：主規則（120 m 內）偵測不到，靠保險規則
+  const off = [S[0] + 0.0036, S[1]];
+  const fb = await post('', { action: 'register', name: '偏移', birthday: '1992-02-02', avatar: 'wolf', course: course('tpe2026_42k', off, F, 42195, Date.now() - 4 * 3600e3) });
+  await post('', { action: 'start', id: fb.id, token: fb.token });
+  const tEnd = Date.now() - 60e3;
+  await sim({ u: fb.id, t: fb.token, file: 'tpe2026_42k.gpx', from: 0, to: 5000, pace: 330, hold: 20, end: tEnd });
+  g = await get('?r=' + fb.id + '&meta=1');
+  const crossAt = tEnd - (Math.floor(5 * 330 / 10)) * 10e3; // 模擬中離開會場、開始跑的時間
+  check('起點偏 400 m → 保險規則判定起跑', g.runner.state === 'running', g.runner);
+  check('起跑時間 ≈ 最接近起點的時刻（誤差 < 2 分鐘）', g.runner.startedAt && Math.abs(g.runner.startedAt - crossAt) < 120e3, [g.runner.startedAt, crossAt]);
+  // 手動「我已經起跑了」
+  const mn = await post('', { action: 'register', name: '手動', birthday: '1993-03-03', avatar: 'corgi', course: course('tpe2026_21k', S, F, 21097.5, Date.now() + 3600e3) });
+  await post('', { action: 'start', id: mn.id, token: mn.token });
+  check('手動起跑：錯誤 token 被拒', (await post('', { action: 'started', id: mn.id, token: 'x' })).error === 'unauthorized');
+  const ms = await post('', { action: 'started', id: mn.id, token: mn.token });
+  check('手動起跑 → running、startedAt=按下時間', ms.runner.state === 'running' && Math.abs(ms.runner.startedAt - Date.now()) < 5000, ms.runner);
+  // 名字是數字也要保持字串
+  const nm = await post('', { action: 'register', name: '0912', birthday: '1994-04-04', avatar: 'turtle', course: null });
+  check('名字 0912 保持字串', (await get('?r=' + nm.id + '&meta=1')).runner.name === '0912');
+
   console.log('3. 自由跑：開始立即計時、逾時自動結束');
   const f = await post('', { action: 'register', name: 'Amy', birthday: '1985-01-31', avatar: 'corgi', course: null });
   const fs = await post('', { action: 'start', id: f.id, token: f.token });

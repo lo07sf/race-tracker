@@ -51,6 +51,73 @@
     return pts;
   }
 
+  /* ───── 距離算法（觀看頁與設定頁共用，兩邊數字一致） ───── */
+  const MAX_ACC_M = 50, MAX_SPEED_MS = 9, OFF_COURSE_M = 150;
+  // 把位置投影到賽道上，只在 [fromD, toD] 範圍內找，避免折返路段誤判
+  function project(course, p, fromD, toD) {
+    const cp = course.pts, kx = Math.cos(rad(p.lat)) * R * Math.PI / 180, ky = R * Math.PI / 180;
+    let best = null;
+    for (let i = 0; i < cp.length - 1; i++) {
+      const a = cp[i], b = cp[i + 1];
+      if (b.d < fromD || a.d > toD) continue;
+      const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky, bx = (b.lon - p.lon) * kx, by = (b.lat - p.lat) * ky;
+      const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
+      const t = Math.max(0, Math.min(1, L2 ? -(ax * vx + ay * vy) / L2 : 0));
+      const x = ax + vx * t, y = ay + vy * t, off = Math.sqrt(x * x + y * y);
+      if (!best || off < best.off) best = { off, d: a.d + (b.d - a.d) * t };
+    }
+    return best;
+  }
+  function courseAt(course, d) {
+    const cp = course.pts;
+    let lo = 0, hi = cp.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cp[m].d <= d) lo = m; else hi = m; }
+    const a = cp[lo], b = cp[hi], t = b.d > a.d ? Math.max(0, Math.min(1, (d - a.d) / (b.d - a.d))) : 0;
+    return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, ele: a.ele == null || b.ele == null ? null : a.ele + (b.ele - a.ele) * t, i: lo };
+  }
+  // 去掉精度差、瞬移的飄點
+  function cleanPoints(points, from, to) {
+    const pts = Array.from(points).filter((p) => p && isFinite(p.lat) && isFinite(p.lon) && p.ts >= from && p.ts <= to).sort((a, b) => a.ts - b.ts);
+    const out = [];
+    for (const p of pts) {
+      if (p.acc != null && p.acc > MAX_ACC_M) continue;
+      const prev = out[out.length - 1];
+      if (prev) { const dt = (p.ts - prev.ts) / 1000; if (dt <= 0 || hav(prev, p) / dt > MAX_SPEED_MS) continue; }
+      out.push(p);
+    }
+    return out;
+  }
+  // 每一點的累計距離：有賽道 → 貼合賽道；沒賽道（自由跑）→ GPS 累加，原地抖動不計
+  function trackPoints(runner, clean, course) {
+    const out = [];
+    const gun = runner && runner.course && runner.course.gun;
+    let prog = 0, anchor = null;
+    clean.forEach((p, i) => {
+      if (course) {
+        if (i === 0) {
+          // 手動補按「已起跑」時，第一點可能已經在賽道中段 → 依鳴槍後經過時間放寬搜尋範圍
+          const reach = gun && p.ts > gun ? (p.ts - gun) / 1000 * MAX_SPEED_MS + 1500 : 1500;
+          const q = project(course, p, 0, Math.max(1500, reach));
+          prog = q && q.off < OFF_COURSE_M ? q.d : 0;
+        } else {
+          const prev = clean[i - 1], dt = (p.ts - prev.ts) / 1000;
+          const q = project(course, p, prog - 100, prog + Math.max(300, dt * MAX_SPEED_MS + 100));
+          if (q && q.off < OFF_COURSE_M) prog = Math.max(prog, q.d); else prog += hav(prev, p);
+        }
+        prog = Math.min(prog, course.total);
+      } else {
+        if (!anchor) anchor = p;
+        const dd = hav(anchor, p);
+        if (dd > 4) { prog += dd; anchor = p; }
+      }
+      const ele = course && course.hasEle ? courseAt(course, prog).ele : (p.alt != null ? p.alt : null);
+      out.push({ ts: p.ts, lat: p.lat, lon: p.lon, d: prog, ele, batt: p.batt });
+    });
+    // 自動完賽＝已抵達終點：距離以全程計
+    if (course && runner && runner.state === 'finished' && runner.reason === 'auto' && out.length) out[out.length - 1].d = course.total;
+    return out;
+  }
+
   /* ───── 賽道清單 ───── */
   let coursesP = null;
   function loadCourses() {
@@ -127,7 +194,7 @@
   }
 
   window.RT = {
-    C, apiPost, apiGet, errText, hav, buildCourse, parseGPX, loadCourses, loadCourseGeo, courseLabel,
+    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, parseGPX, loadCourses, loadCourseGeo, courseLabel,
     fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();

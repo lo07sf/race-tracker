@@ -11,7 +11,6 @@
   if (!RID && !DEMO) { location.replace('setup.html'); return; }
 
   const POLL_MS = Math.max(5, C.POLL_SEC || 10) * 1000;
-  const MAX_ACC_M = 50, MAX_SPEED_MS = 9, OFF_COURSE_M = 150;
   const LIVE_SEC = 90, STALE_SEC = 600;
   const MOVING_MS = 0.6;  // 低於這個速度（約 28 分/公里）視為停下（等紅燈、補給）
 
@@ -25,43 +24,9 @@
     d: null, lastOk: 0, err: null, fatal: null, follow: true, fitted: false, kind: null
   };
 
-  /* ───────── 賽道投影 ───────── */
-  const rad = (x) => x * Math.PI / 180;
-  function project(course, p, fromD, toD) {
-    const cp = course.pts;
-    const kx = Math.cos(rad(p.lat)) * 6371000 * Math.PI / 180, ky = 6371000 * Math.PI / 180;
-    let best = null;
-    for (let i = 0; i < cp.length - 1; i++) {
-      const a = cp[i], b = cp[i + 1];
-      if (b.d < fromD || a.d > toD) continue;
-      const ax = (a.lon - p.lon) * kx, ay = (a.lat - p.lat) * ky, bx = (b.lon - p.lon) * kx, by = (b.lat - p.lat) * ky;
-      const vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
-      const t = Math.max(0, Math.min(1, L2 ? -(ax * vx + ay * vy) / L2 : 0));
-      const x = ax + vx * t, y = ay + vy * t, off = Math.sqrt(x * x + y * y);
-      if (!best || off < best.off) best = { off, d: a.d + (b.d - a.d) * t };
-    }
-    return best;
-  }
-  function courseAt(course, d) {
-    const cp = course.pts;
-    let lo = 0, hi = cp.length - 1;
-    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cp[m].d <= d) lo = m; else hi = m; }
-    const a = cp[lo], b = cp[hi], t = b.d > a.d ? Math.max(0, Math.min(1, (d - a.d) / (b.d - a.d))) : 0;
-    return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, ele: a.ele == null || b.ele == null ? null : a.ele + (b.ele - a.ele) * t, i: lo };
-  }
-
-  /* ───────── 資料整理 ───────── */
-  function cleanPoints(from, to) {
-    const pts = Array.from(state.raw.values()).filter((p) => p.ts >= from && p.ts <= to).sort((a, b) => a.ts - b.ts);
-    const out = [];
-    for (const p of pts) {
-      if (p.acc != null && p.acc > MAX_ACC_M) continue;
-      const prev = out[out.length - 1];
-      if (prev) { const dt = (p.ts - prev.ts) / 1000; if (dt <= 0 || hav(prev, p) / dt > MAX_SPEED_MS) continue; }
-      out.push(p);
-    }
-    return out;
-  }
+  /* ───────── 資料整理（距離算法在 common.js，設定頁共用） ───────── */
+  const { courseAt } = window.RT;
+  const cleanPoints = (from, to) => window.RT.cleanPoints(state.raw.values(), from, to);
 
   function derive() {
     const r = state.runner;
@@ -72,30 +37,8 @@
     const batt = battPt ? battPt.batt : (r.batt != null ? r.batt : null);
     if (!r.startedAt) return { latest, batt, pts: [] };
 
-    const endTs = r.finishedAt || Infinity;
-    const clean = cleanPoints(r.startedAt, endTs);
     const course = state.course;
-    const out = [];
-    let prog = 0, anchor = null;
-    clean.forEach((p, i) => {
-      if (course) {
-        if (i === 0) { const q = project(course, p, 0, 1500); prog = q && q.off < OFF_COURSE_M ? q.d : 0; }
-        else {
-          const prev = clean[i - 1], dt = (p.ts - prev.ts) / 1000;
-          const q = project(course, p, prog - 100, prog + Math.max(300, dt * MAX_SPEED_MS + 100));
-          if (q && q.off < OFF_COURSE_M) prog = Math.max(prog, q.d); else prog += hav(prev, p);
-        }
-        prog = Math.min(prog, course.total);
-      } else {
-        if (!anchor) anchor = p;
-        const dd = hav(anchor, p);
-        if (dd > 4) { prog += dd; anchor = p; } // 原地抖動不計
-      }
-      const ele = course && course.hasEle ? courseAt(course, prog).ele : (p.alt != null ? p.alt : null);
-      out.push({ ts: p.ts, lat: p.lat, lon: p.lon, d: prog, ele, batt: p.batt });
-    });
-    // 自動完賽 = 已抵達終點：距離以全程計
-    if (course && r.state === 'finished' && r.reason === 'auto' && out.length) out[out.length - 1].d = course.total;
+    const out = window.RT.trackPoints(r, cleanPoints(r.startedAt, r.finishedAt || Infinity), course);
 
     if (!(course && course.hasEle)) { // GPS 高度雜訊大 → 移動平均
       const src = out.map((o) => o.ele);

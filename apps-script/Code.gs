@@ -6,7 +6,7 @@
  *
  * POST /exec?u=<id>&t=<token>          OwnTracks 回報位置（HTTP 模式）
  * POST /exec  body={action:'register', name, birthday, avatar, avatarImg, course}   建立／接續跑者
- * POST /exec  body={action:'start'|'finish'|'resume'|'cancel', id, token}            變更分享狀態
+ * POST /exec  body={action:'start'|'started'|'finish'|'resume'|'cancel', id, token}  變更分享狀態（started＝手動標記已起跑）
  * GET  /exec?r=<id>&after=<列號>       觀看頁輪詢：跑者狀態＋新位置點（&meta=1 只回狀態）
  * GET  /exec?action=ping                 健康檢查
  *
@@ -23,9 +23,12 @@ const RUN_SHEET = 'runners';
 const RUN_HEADERS = ['id', 'name', 'avatar', 'avatar_img', 'mode', 'course_id', 'course_label',
   'start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'official_m', 'gun',
   'token', 'sess', 'state', 'created', 'updated', 'started_at', 'finished_at', 'reason',
-  'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist'];
+  'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist', 'min_ds', 'min_ts'];
 const NUM_FIELDS = ['start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'official_m', 'gun', 'sess', 'created', 'updated',
-  'started_at', 'finished_at', 'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist'];
+  'started_at', 'finished_at', 'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist', 'min_ds', 'min_ts'];
+// 文字欄位：設成純文字格式，避免試算表把 0912、1/2、12e34 之類的名字或金鑰自動轉成數字／日期
+const RUN_TEXT = ['id', 'name', 'avatar', 'avatar_img', 'mode', 'course_id', 'course_label', 'token', 'state', 'reason'];
+const LOG_TEXT = ['rid'];
 
 const KEEP_MS = 3 * 86400e3;        // 分享結束後保留 3 天
 const IDLE_END_MS = 2 * 3600e3;     // 2 小時沒有新位置 → 自動結束
@@ -33,6 +36,8 @@ const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 →
 const GUN_EARLY_MS = 30 * 60e3;     // 鳴槍前 30 分鐘以前的移動不算起跑
 const NEAR_START_M = 120;           // 起跑線附近
 const LEAVE_START_M = 300;          // 離開起跑線這麼遠 → 判定已起跑
+const FALLBACK_NEAR_M = 1000;       // 保險：起點座標有誤差時，鳴槍後曾到過起點這麼近的範圍內…
+const FALLBACK_LEAVE_M = 500;       // …之後又比最接近時遠離這麼多 → 也判定已起跑（起跑時間＝最接近起點的時刻）
 const FINISH_M = 100;               // 終點附近
 const FINISH_FRAC = 0.85;           // 至少跑了官方距離的 85% 才可能是抵達終點（避免路線中途經過終點）
 const MAX_ACC_M = 50;               // 精度太差的點不用於起跑／距離判斷
@@ -51,6 +56,8 @@ function setup() {
     sh.setFrozenRows(1);
   });
   ss.getSheetByName(LOG_SHEET).getRange('D:D').setNumberFormat('0');
+  textCols_(ss.getSheetByName(RUN_SHEET), RUN_HEADERS, RUN_TEXT);
+  textCols_(ss.getSheetByName(LOG_SHEET), LOG_HEADERS, LOG_TEXT);
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
   if (!props.getProperty('EPOCH')) props.setProperty('EPOCH', '1');
@@ -67,7 +74,7 @@ function doPost(e) {
   if (p.u) return ownTracks_(String(p.u), String(p.t || ''), body);
   const act = body && body.action;
   if (act === 'register') return json_(register_(body));
-  if (act === 'start' || act === 'finish' || act === 'resume' || act === 'cancel') return json_(changeState_(act, body));
+  if (/^(start|started|finish|resume|cancel)$/.test(act)) return json_(changeState_(act, body));
   return json_({ ok: false, error: 'bad_action' });
 }
 
@@ -141,6 +148,12 @@ function changeState_(act, b) {
         if (r.mode === 'free') { r.state = 'running'; r.started_at = now; }
         else r.state = 'waiting';
       }
+    } else if (act === 'started') { // 自動偵測失靈時，跑者手動標記「我已經起跑了」
+      if (r.state !== 'waiting') return { ok: true, runner: public_(r) };
+      const g = Number(r.gun) || 0;
+      // 若剛才確實經過起點附近，以最接近起點的時刻當起跑；否則用按下的時間
+      const t = r.min_ts && r.min_ds <= FALLBACK_NEAR_M && r.min_ts >= g - 5 * 60e3 && now - r.min_ts < 30 * 60e3 ? r.min_ts : now;
+      startRun_(r, t, { ts: Number(r.last_ts) || now, lat: r.last_lat, lon: r.last_lon });
     } else if (act === 'finish') {
       if (r.state !== 'waiting' && r.state !== 'running') return { ok: true, runner: public_(r) };
       r.state = 'finished'; r.finished_at = now; r.reason = 'manual';
@@ -210,10 +223,12 @@ function step_(r, q) {
   if (r.state === 'waiting' && r.mode === 'race') {
     if (r.gun && q.ts < r.gun - GUN_EARLY_MS) return; // 太早，可能是熱身或走去寄物
     const ds = hav_(q.lat, q.lon, r.start_lat, r.start_lon);
+    if (r.min_ds === '' || ds < r.min_ds) { r.min_ds = ds; r.min_ts = q.ts; }
     if (ds <= NEAR_START_M) r.near_ts = q.ts;
     else if (ds >= LEAVE_START_M && r.near_ts) {
-      r.state = 'running'; r.started_at = r.near_ts; // 最後一次在起跑線附近的時間 ≈ 跨線時間
-      r.dist_ts = q.ts; r.dist_lat = q.lat; r.dist_lon = q.lon; r.run_dist = ds;
+      startRun_(r, r.near_ts, q); // 最後一次在起跑線附近的時間 ≈ 跨線時間
+    } else if ((!r.gun || q.ts >= r.gun) && r.min_ds <= FALLBACK_NEAR_M && ds >= r.min_ds + FALLBACK_LEAVE_M) {
+      startRun_(r, r.min_ts, q); // 保險：起點座標與實際起跑線有落差
     }
     return;
   }
@@ -228,6 +243,15 @@ function step_(r, q) {
       hav_(q.lat, q.lon, r.finish_lat, r.finish_lon) <= FINISH_M) {
     r.state = 'finished'; r.finished_at = q.ts; r.reason = 'auto';
   }
+}
+
+/** 切換成比賽中：t＝起跑時間；q＝目前位置（距離從起點直線距離開始累計） */
+function startRun_(r, t, q) {
+  r.state = 'running'; r.started_at = t; r.finished_at = ''; r.reason = '';
+  if (q && q.lat !== '' && q.lat != null) {
+    r.dist_ts = q.ts; r.dist_lat = q.lat; r.dist_lon = q.lon;
+    r.run_dist = r.start_lat !== '' ? hav_(q.lat, q.lon, r.start_lat, r.start_lon) : 0;
+  } else { r.dist_ts = ''; r.dist_lat = ''; r.dist_lon = ''; r.run_dist = 0; }
 }
 
 /** 太久沒有新位置 → 自動結束分享 */
@@ -342,8 +366,13 @@ function sheet_(name, headers) {
     sh = ss.insertSheet(name);
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.setFrozenRows(1);
+    textCols_(sh, headers, name === RUN_SHEET ? RUN_TEXT : LOG_TEXT);
   }
   return sh;
+}
+
+function textCols_(sh, headers, names) {
+  names.forEach(function (h) { const i = headers.indexOf(h); if (i >= 0) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@'); });
 }
 
 function loadRunners_() {
@@ -354,7 +383,7 @@ function loadRunners_() {
     const r = { _row: i + 2 };
     RUN_HEADERS.forEach(function (h, j) { r[h] = v[j]; });
     NUM_FIELDS.forEach(function (h) { r[h] = r[h] === '' ? '' : Number(r[h]); });
-    r.id = String(r.id); r.token = String(r.token);
+    r.id = String(r.id); r.token = String(r.token); r.name = String(r.name);
     return r;
   }).filter(function (r) { return r.id; });
 }
@@ -378,7 +407,7 @@ function saveIfDirty_(r) { if (r && r._dirty) saveRunner_(r); }
 
 function blankSession_(r) {
   ['started_at', 'finished_at', 'reason', 'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt',
-    'dist_ts', 'dist_lat', 'dist_lon'].forEach(function (k) { r[k] = ''; });
+    'dist_ts', 'dist_lat', 'dist_lon', 'min_ds', 'min_ts'].forEach(function (k) { r[k] = ''; });
   r.run_dist = 0;
 }
 

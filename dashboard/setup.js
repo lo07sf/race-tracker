@@ -276,8 +276,9 @@
   function stats(r) {
     const now = Date.now();
     const el = r.startedAt ? (r.finishedAt || now) - r.startedAt : null;
-    const km = r.runDist != null ? r.runDist / 1000 : 0;
-    const dist = r.state === 'finished' && r.reason === 'auto' && r.course ? r.course.official_m / 1000 : km;
+    // 與觀看頁同一套算法；位置點還沒抓到時先用伺服器的粗估
+    const km = T.dist != null ? T.dist / 1000 : (r.runDist != null ? r.runDist / 1000 : 0);
+    const dist = T.dist == null && r.state === 'finished' && r.reason === 'auto' && r.course ? r.course.official_m / 1000 : km;
     return { el, dist, pace: dist > 0.05 && el ? el / 1000 / dist : null };
   }
   function liveText(r) {
@@ -302,7 +303,7 @@
       <div class="race-top"><b>等待起跑</b>${racePill(ls, lt)}</div>
       ${statsHtml([[cd, gun && gun < now ? '已鳴槍' : '距離鳴槍'], [gun ? fmtClock(gun) : '–', '官方鳴槍' + (info && info.gun_note ? '（暫定）' : '')], [r.batt != null ? Math.round(r.batt) + '%' : '–', '手機電量']])}
       <p class="auto-note" style="margin-top:0">✅ 不用按任何按鈕：你跨過起跑線時會<b>自動開始計時</b>，分梯次起跑也以你本人跨線的時間計算。<br>在會場走動、熱身都不會算進距離。${early ? '<br>⏰ 鳴槍前 30 分鐘才開始偵測跨線（比賽日 ' + fmtDate(gun) + '）。' : ''}</p>
-      <div class="redo"><button class="linkbtn" type="button" data-act="redo">設定有誤？取消重來</button></div>
+      <div class="redo"><button class="linkbtn" type="button" data-act="startedAsk">已經跨過起跑線，卻沒有開始計時？</button><br><button class="linkbtn" type="button" data-act="redo">設定有誤？取消重來</button></div>
     </section>`;
       see = '朋友目前會看到「等待起跑」和鳴槍倒數';
     } else if (r.state === 'running') {
@@ -362,6 +363,7 @@
     if (act === 'finish') finishSheet();
     else if (act === 'redo') redoSheet();
     else if (act === 'resume') changeState('resume', b);
+    else if (act === 'startedAsk') startedSheet();
     else if (act === 'start') changeState('start', b);
     else if (act === 'new') { prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0); }
     else if (act === 'shareResult') {
@@ -397,6 +399,16 @@
       bg.querySelector('#sOk').onclick = async (e) => { if (await changeState('finish', e.currentTarget)) close(); };
     });
   }
+  function startedSheet() {
+    openSheet(`<h3>手動開始計時？</h3>
+      <p>正常情況下跨過起跑線會自動開始計時。如果你已經起跑、這裡卻還是「等待起跑」，可以手動開始。<br>
+      剛才若有經過起點附近，會以<b>經過起點的時間</b>計算；否則從現在開始計時。</p>
+      <button class="btn primary big" type="button" id="sGo">我已經起跑了，開始計時</button>
+      <button class="btn big" type="button" id="sNo">還沒起跑，返回</button>`, (bg, close) => {
+      bg.querySelector('#sNo').onclick = close;
+      bg.querySelector('#sGo').onclick = async (e) => { if (await changeState('started', e.currentTarget)) close(); };
+    });
+  }
   function redoSheet() {
     openSheet(`<h3>設定有誤？</h3>
       <p>還沒起跑，可以重新來過。目前收到的位置紀錄會一併清除。</p>
@@ -417,17 +429,42 @@
     });
   }
 
-  /* ───── 輪詢（設定頁只要跑者狀態） ───── */
+  /* ───── 距離：抓位置點，用觀看頁同一套算法（common.js）計算，兩邊數字一致 ───── */
+  const T = { raw: new Map(), cursor: 1, epoch: null, sess: null, geo: null, geoId: null, dist: null };
+  async function fetchRunner() {
+    let j = await apiGet({ r: S.me.id, after: T.cursor });
+    if (j.ok && ((T.epoch != null && j.epoch !== T.epoch) || (T.sess != null && j.runner.sess !== T.sess) || j.cursor < T.cursor)) {
+      T.raw.clear(); T.cursor = 1; // 試算表清理過或重新建立 → 從頭抓
+      j = await apiGet({ r: S.me.id, after: 1 });
+    }
+    if (j.ok) { T.epoch = j.epoch; T.sess = j.runner.sess; (j.points || []).forEach((p) => T.raw.set(p.ts, p)); T.cursor = j.cursor; }
+    return j;
+  }
+  async function updateDist(r) {
+    if (!r || !r.startedAt) { T.dist = null; return; }
+    if (r.mode === 'race' && r.course) {
+      if (T.geoId !== r.course.id) {
+        T.geoId = r.course.id; T.geo = null;
+        const info = courseById(r.course.id);
+        if (info) { try { T.geo = await loadCourseGeo(info); } catch (e) { /* 沒賽道就用 GPS 累加 */ } }
+      }
+    } else { T.geo = null; T.geoId = null; }
+    const out = RT.trackPoints(r, RT.cleanPoints(T.raw.values(), r.startedAt, r.finishedAt || Infinity), r.mode === 'race' ? T.geo : null);
+    T.dist = out.length ? out[out.length - 1].d : 0;
+  }
+
+  /* ───── 輪詢 ───── */
   function stopPoll() { clearTimeout(S.pollT); S.pollT = null; }
   function startPoll(ms) {
     stopPoll();
     if (!ms || !S.me) return;
     const tick = async () => {
       try {
-        const j = await apiGet({ r: S.me.id, meta: 1 });
+        const j = S.view === 'home' ? await fetchRunner() : await apiGet({ r: S.me.id, meta: 1 });
         if (j.ok) {
           const prev = S.runner && S.runner.state;
           S.runner = j.runner;
+          if (S.view === 'home') await updateDist(j.runner);
           if (S.view === 'form') renderConn();
           else if (S.view === 'home') { if (prev !== j.runner.state) { renderHome(); return; } renderRaceCard(true); const op = $('otPill'); if (op) op.textContent = j.runner.lastTs ? '✓ 已收到定位' : '尚未收到定位'; }
         }
@@ -467,6 +504,7 @@
         if (j.ok) {
           S.runner = j.runner;
           if (j.runner.state === 'ready') { S.registered = true; renderForm(); return; }
+          try { const jj = await fetchRunner(); if (jj.ok) { S.runner = jj.runner; await updateDist(jj.runner); } } catch (e) { /* 先顯示狀態 */ }
           renderHome(); return;
         }
       } catch (e) { showErr('連線失敗，請確認網路後重新整理'); }
