@@ -213,6 +213,7 @@ input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
 .legend { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-secondary); padding: 6px 14px 0; }
 .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 .legend i.dot-i { width: 8px; height: 8px; border-radius: 50%; }
+.legend .fp-i { width: 26px; height: 19px; vertical-align: middle; margin-right: 4px; }
 .legend .attr { margin-left: auto; font-size: 10px; }
 .msg-card { text-align: center; padding: 22px 16px; }
 .msg-card .msg-icon { font-size: 36px; }
@@ -220,10 +221,30 @@ input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
 .msg-card p { margin: 8px 0 0; font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
 
 /* ── 設定頁 ── */
-.login-hero { text-align: center; padding: 30px 16px 6px; }
-.logo { width: 64px; height: 64px; border-radius: 18px; margin: 0 auto 12px; background: var(--series-1); display: grid; place-items: center; color: #fff; font-size: 34px; }
-.login-hero h1 { font-size: 22px; margin: 0; }
-.login-hero p { margin: 6px 0 0; color: var(--text-secondary); font-size: 14px; }
+/* 選角：左右滑動的卡片，中間那張＝選到的角色 */
+.pick-hero { text-align: center; padding: 22px 0 0; }
+.pick-hero h1 { font-size: 21px; margin: 0; }
+.pick-hero p { margin: 4px 16px 0; color: var(--text-secondary); font-size: 13px; }
+.av-rail {
+  display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  padding: 14px calc(50% - 76px) 10px; -webkit-overflow-scrolling: touch;
+}
+.av-rail::-webkit-scrollbar { display: none; }
+.av-card {
+  flex: none; width: 152px; scroll-snap-align: center; box-sizing: border-box; padding: 16px 10px 14px;
+  background: var(--surface-1); border-radius: 18px; border: 2px solid transparent; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer;
+  transform: scale(.86); opacity: .55; transition: transform .2s, opacity .2s, border-color .2s;
+}
+.av-card.sel { transform: none; opacity: 1; border-color: var(--series-1); }
+.av-card b { font-size: 17px; margin-top: 4px; }
+.av-fp { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; color: var(--text-secondary); }
+.av-shoot { font: inherit; font-size: 13px; font-weight: 600; color: #fff; background: var(--series-1); border: 0; border-radius: 999px; padding: 6px 12px; margin-top: 2px; cursor: pointer; }
+.av-card:not(.sel) .av-shoot { pointer-events: none; }
+.av-dots { display: flex; justify-content: center; gap: 4px; }
+.av-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--grid); cursor: pointer; padding: 0; border: 6px solid transparent; background-clip: content-box; box-sizing: content-box; }
+.av-dots i.on { background-color: var(--series-1); width: 18px; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { .av-card { transition: none; } }
 .req { color: var(--critical); }
 .hint-line { font-size: 12px; color: var(--text-secondary); margin-top: 4px; line-height: 1.5; }
 input[type=date], select {
@@ -269,12 +290,6 @@ input[type=date]:invalid, input[type=date].empty { color: var(--text-secondary);
 .sheet .btn { margin-top: 8px; }
 .expand { border: 2px solid var(--series-1); }
 .conn { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--grid); flex-wrap: wrap; }
-.avatars { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 2px; }
-.av { text-align: center; padding: 6px 0 4px; border-radius: 12px; border: 2px solid transparent; background: none; font: inherit; color: inherit; cursor: pointer; }
-.av svg, .av img { margin: 0 auto; }
-.av span { display: block; font-size: 12px; margin-top: 3px; color: var(--text-secondary); }
-.av.sel { border-color: var(--series-1); background: var(--series-1-soft); }
-.av.sel span { color: var(--text-primary); font-weight: 700; }
 .crop { display: flex; justify-content: center; margin: 8px 0 4px; }
 .crop-ring { padding: 6px; border-radius: 50%; border: 2px dashed var(--series-1); }
 .crop canvas { display: block; width: 200px; height: 200px; border-radius: 50%; touch-action: none; cursor: grab; background: var(--bg); }

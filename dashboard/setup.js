@@ -79,11 +79,12 @@
       '<optgroup label="' + esc(g) + '">' + groups[g].map((c) => '<option value="' + c.id + '"' + (c.id === f.courseId ? ' selected' : '') + '>' + esc(c.distance) + '（' + esc(c.start) + ' → ' + esc(c.finish) + '）</option>').join('') + '</optgroup>').join('');
 
     root.innerHTML = `
-  <div class="login-hero">
-    <div class="logo" aria-hidden="true">🏃</div>
-    <h1>路跑即時追蹤</h1>
-    <p>輸入名字和生日，產生你的追蹤網址與觀看連結</p>
-  </div>
+  <section class="pick-hero">
+    <h1>選擇你的跑步夥伴</h1>
+    <p>左右滑動選角，開跑後會帶著牠的腳印出現在地圖上</p>
+    <div class="av-rail" id="avPick" role="listbox" aria-label="頭像"></div>
+    <div class="av-dots" id="avDots" aria-hidden="true"></div>
+  </section>
   <main>
     <section class="card form">
       <label for="f_name">名字 <span class="req">*</span></label>
@@ -91,8 +92,6 @@
       <label for="f_bd">生日 <span class="req">*</span></label>
       <input type="date" id="f_bd" min="1900-01-01" max="${today()}" value="${esc(f.birthday)}" class="${f.birthday ? '' : 'empty'}">
       <div class="hint-line">點一下從日曆選擇。名字＋生日只用來辨識哪筆即時數據是你的（不會儲存生日）；換手機時輸入同樣的名字＋生日即可接續</div>
-      <label>頭像 <span class="muted small">（開跑後顯示在地圖上）</span></label>
-      <div class="avatars" id="avPick"></div>
       <label for="f_course">賽道</label>
       <select id="f_course">${opts}</select>
       <div id="courseSum"></div>
@@ -108,24 +107,62 @@
     $('f_name').addEventListener('input', (e) => { f.name = e.target.value; formChanged(); });
     $('f_bd').addEventListener('change', (e) => { f.birthday = e.target.value; e.target.classList.toggle('empty', !f.birthday); formChanged(); });
     $('f_course').addEventListener('change', (e) => { f.courseId = e.target.value; renderCourseSum(); formChanged(); });
-    $('avPick').addEventListener('click', async (e) => {
-      const b = e.target.closest('[data-av]');
-      if (!b) return;
-      if (b.dataset.av === 'selfie') {
+    const rail = $('avPick');
+    rail.addEventListener('click', async (e) => {
+      if (e.target.closest('[data-shoot]')) {
         const img = await window.Selfie.pick(sheetHost);
         if (!img) return;
-        f.avatarImg = img;
+        f.avatarImg = img; f.avatar = 'selfie';
+        renderAvatars(); centerAvatar(false); formChanged();
+        return;
       }
-      f.avatar = b.dataset.av;
-      renderAvatars(); formChanged();
+      const b = e.target.closest('[data-av]');
+      if (b && b.dataset.av !== f.avatar) b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     });
+    // 中間那張就是選到的角色
+    rail.addEventListener('scroll', syncAvatar, { passive: true });
+    $('avDots').addEventListener('click', (e) => {
+      const d = e.target.closest('[data-i]');
+      if (d) rail.children[+d.dataset.i].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+    requestAnimationFrame(() => centerAvatar(false));
   }
+  const avCard = (id, f) => {
+    const selfie = id === 'selfie';
+    const pic = selfie && f.avatarImg ? avatarTag({ avatar: 'selfie', avatarImg: f.avatarImg }, 104) : avatarSvg(id, 104);
+    const kind = RT.fpKind({ avatar: id });
+    const fp = '<img alt="" width="52" height="80" src="data:image/svg+xml;charset=utf-8,' +
+      encodeURIComponent(RT.fpSvg(kind, cssVar('--series-1'), cssVar('--surface-1'), 52, 80, true, true)) + '">';
+    const shoot = selfie ? '<button type="button" class="av-shoot" data-shoot>' + (f.avatarImg ? '重拍' : '📷 拍照或選照片') + '</button>' : '';
+    return '<div class="av-card" role="option" data-av="' + id + '" aria-selected="false">' + pic +
+      '<b>' + AVATARS[id].name + '</b><span class="av-fp" title="' + RT.FP_NAME[kind] + '">' + fp + '</span>' + shoot + '</div>';
+  };
+  const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   function renderAvatars() {
     const f = S.form;
-    $('avPick').innerHTML = AV_IDS.map((id) => {
-      const pic = id === 'selfie' && f.avatarImg ? avatarTag({ avatar: 'selfie', avatarImg: f.avatarImg }, 46) : avatarSvg(id, 46);
-      return '<button type="button" class="av' + (id === f.avatar ? ' sel' : '') + '" data-av="' + id + '" aria-pressed="' + (id === f.avatar) + '">' + pic + '<span>' + AVATARS[id].name + '</span></button>';
-    }).join('');
+    $('avPick').innerHTML = AV_IDS.map((id) => avCard(id, f)).join('');
+    $('avDots').innerHTML = AV_IDS.map((_, i) => '<i data-i="' + i + '"></i>').join('');
+    markAvatar();
+  }
+  function markAvatar() {
+    const f = S.form, i = AV_IDS.indexOf(f.avatar);
+    [...$('avPick').children].forEach((c) => { const on = c.dataset.av === f.avatar; c.classList.toggle('sel', on); c.setAttribute('aria-selected', String(on)); });
+    [...$('avDots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+  }
+  function centerAvatar(smooth) {
+    const el = $('avPick') && $('avPick').querySelector('[data-av="' + S.form.avatar + '"]');
+    if (el) el.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', inline: 'center', block: 'nearest' });
+  }
+  function syncAvatar() {
+    const rail = $('avPick');
+    if (!rail) return;
+    const mid = rail.getBoundingClientRect().left + rail.clientWidth / 2;
+    let best = null, bd = 1e9;
+    for (const c of rail.children) { const r = c.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - mid); if (d < bd) { bd = d; best = c; } }
+    if (!best || best.dataset.av === S.form.avatar) return;
+    S.form.avatar = best.dataset.av;
+    markAvatar();
+    formChanged();
   }
   function renderCourseSum() {
     const c = courseById(S.form.courseId), el = $('courseSum');

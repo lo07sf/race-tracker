@@ -113,6 +113,28 @@
   const line = (c) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: {} });
   const EMPTY = { type: 'FeatureCollection', features: [] };
 
+  const { fpKind, fpSvg } = RT;
+  const fpUrl = (kind, w, h) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fpSvg(kind, css('--series-1'), css('--surface-1'), w, h));
+  function ensureFootprint(kind) {
+    if (!mapReady || state.fpKind === kind) return;
+    state.fpKind = kind;
+    const id = 'fp-' + kind;
+    const use = () => {
+      if (state.fpKind !== kind) return;
+      if (map.getLayer('done-fp')) map.setLayoutProperty('done-fp', 'icon-image', id);
+      else map.addLayer({ id: 'done-fp', type: 'symbol', source: 'done', layout: {
+        'symbol-placement': 'line', 'symbol-spacing': 40, 'icon-image': id, 'icon-allow-overlap': true,
+        'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 1.2, 17, 1.5]
+      } }, 'start');
+    };
+    if (map.hasImage(id)) return use();
+    // 用 4 倍解析度點陣化，放大到 1.5 倍時在高解析手機上仍清楚
+    const img = new Image(144, 104);
+    img.onload = () => { if (!map.hasImage(id)) map.addImage(id, img, { pixelRatio: 4 }); use(); };
+    img.src = fpUrl(kind, 144, 104);
+  }
+
   function initMap() {
     map = new maplibregl.Map({
       container: 'map', style: 'https://tiles.openfreemap.org/styles/' + (dark ? 'dark' : 'positron'),
@@ -127,7 +149,8 @@
       ['course', 'done', 'start'].forEach((s) => map.addSource(s, { type: 'geojson', data: EMPTY }));
       const lay = { 'line-cap': 'round', 'line-join': 'round' };
       map.addLayer({ id: 'course', type: 'line', source: 'course', layout: lay, paint: { 'line-color': blue, 'line-opacity': dark ? 0.4 : 0.35, 'line-width': 6 } });
-      map.addLayer({ id: 'done', type: 'line', source: 'done', layout: lay, paint: { 'line-color': blue, 'line-width': 5 } });
+      // 已跑：底下一條淡淡的細線（縮小時仍看得出連續），上面疊腳印（ensureFootprint）
+      map.addLayer({ id: 'done', type: 'line', source: 'done', layout: lay, paint: { 'line-color': blue, 'line-opacity': 0.45, 'line-width': 2 } });
       map.addLayer({ id: 'start', type: 'circle', source: 'start', paint: { 'circle-radius': 6, 'circle-color': css('--good'), 'circle-stroke-width': 2, 'circle-stroke-color': css('--surface-1') } });
       mapReady = true;
       renderMap();
@@ -174,6 +197,7 @@
     if (!mapReady || !state.runner) return;
     const r = state.runner, c = state.course, d = state.d || {};
     const race = r.mode === 'race' && c;
+    ensureFootprint(fpKind(r));
     map.getSource('course').setData(race ? line(c.pts.map((p) => [p.lon, p.lat])) : EMPTY);
     // 已跑：比賽沿賽道畫到目前距離（比 GPS 軌跡乾淨）；自由跑畫 GPS 軌跡
     let done = EMPTY;
@@ -336,9 +360,10 @@
   function renderLegend() {
     const r = state.runner;
     const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap</span>';
+    const fp = '<img class="fp-i" alt="" src="' + fpUrl(fpKind(r), 26, 19) + '">';
     $('legend').innerHTML = r && r.mode === 'race'
-      ? '<span><i style="background:var(--series-1)"></i>已跑</span><span><i style="background:var(--series-1);opacity:.35"></i>剩餘賽道</span>' + attr
-      : '<span><i style="background:var(--series-1)"></i>軌跡</span><span><i class="dot-i" style="background:var(--good)"></i>出發點</span>' + attr;
+      ? '<span>' + fp + '已跑</span><span><i style="background:var(--series-1);opacity:.35"></i>剩餘賽道</span>' + attr
+      : '<span>' + fp + '軌跡</span><span><i class="dot-i" style="background:var(--good)"></i>出發點</span>' + attr;
   }
 
   function renderHeader() {
@@ -528,7 +553,7 @@
       const info = list.find((x) => x.id === 'tpe2026_42k') || list[0];
       const start = now - 47 * 60e3;
       demo = { info, start, t: start - 20 * 10e3, d: 0, batt: 92 };
-      state.runner = { id: 'demo', name: '示範跑者', avatar: 'cheetah', mode: 'race', sess: 1, course: { id: info.id, label: courseLabel(info), official_m: info.official_m, gun: start - 4 * 60e3 }, state: 'running', startedAt: start, finishedAt: null, reason: null };
+      state.runner = { id: 'demo', name: '示範跑者', avatar: qs.get('av') || 'cheetah', mode: 'race', sess: 1, course: { id: info.id, label: courseLabel(info), official_m: info.official_m, gun: start - 4 * 60e3 }, state: 'running', startedAt: start, finishedAt: null, reason: null };
       await setCourse(state.runner);
     }
     const c = state.course;

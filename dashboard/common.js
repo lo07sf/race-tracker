@@ -160,6 +160,55 @@
   }
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* 腳印：依頭像換腳印種類；每個圖示是一對左右腳，朝 +x（行進方向） */
+  const FP_KIND = { cheetah: 'cat', corgi: 'dog', wolf: 'wolf', antelope: 'hoof', turtle: 'turtle' };
+  const fpKind = (r) => FP_KIND[r && r.avatar] || 'shoe';
+  const FP_NAME = { cat: '貓科腳印', dog: '狗狗腳印', wolf: '犬科腳印', hoof: '羚羊蹄印', turtle: '烏龜爪印', shoe: '鞋印' };
+  const FOOT = {
+    // 貓科：圓腳趾、沒有爪痕、掌墊較寬
+    cat: () => '<ellipse cx="-2" cy="0" rx="3.1" ry="3.5"/>' +
+      [[2.6, -3.5], [4.3, -1.25], [4.3, 1.25], [2.6, 3.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35"/>`).join(''),
+    // 狗：腳趾較橢圓，前方有爪痕
+    dog: () => '<ellipse cx="-2.2" cy="0" rx="2.8" ry="3.1"/>' +
+      [[2.2, -3.4, -35], [4, -1.1, -8], [4, 1.1, 8], [2.2, 3.4, 35]].map(([x, y, a]) =>
+        `<ellipse cx="${x}" cy="${y}" rx="1.5" ry="1.1" transform="rotate(${a} ${x} ${y})"/>` +
+        `<circle cx="${x + 2.2 * Math.cos(a * Math.PI / 180)}" cy="${y + 2.2 * Math.sin(a * Math.PI / 180)}" r=".55"/>`).join(''),
+    // 狼：較大、較長，腳趾往前集中，爪痕明顯
+    wolf: () => '<ellipse cx="-3" cy="0" rx="2.9" ry="3"/>' +
+      [[2, -3.2, -25], [4.6, -1.1, -6], [4.6, 1.1, 6], [2, 3.2, 25]].map(([x, y, a]) =>
+        `<ellipse cx="${x}" cy="${y}" rx="1.8" ry="1.15" transform="rotate(${a} ${x} ${y})"/>` +
+        `<ellipse cx="${x + 2.6 * Math.cos(a * Math.PI / 180)}" cy="${y + 2.6 * Math.sin(a * Math.PI / 180)}" rx=".9" ry=".45" transform="rotate(${a} ${x + 2.6 * Math.cos(a * Math.PI / 180)} ${y + 2.6 * Math.sin(a * Math.PI / 180)})"/>`).join(''),
+    // 羚羊：偶蹄，兩片前尖後圓的蹄
+    hoof: () => '<path d="M-4.2 -.6 C-4.6 -3.6 -1 -4.4 1.6 -3.2 C3.4 -2.4 4.6 -1.4 5 -.6 Z"/>' +
+      '<path d="M-4.2 .6 C-4.6 3.6 -1 4.4 1.6 3.2 C3.4 2.4 4.6 1.4 5 .6 Z"/>',
+    // 烏龜：小小的足印加四道爪痕
+    turtle: () => '<ellipse cx="-1.5" cy="0" rx="2.2" ry="1.9"/>' +
+      [-48, -16, 16, 48].map((a) => {
+        const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
+        return `<line x1="${1 + 1.8 * c}" y1="${2.2 * s}" x2="${1 + 4.2 * c}" y2="${4.6 * s}" stroke-width="1.1" stroke-linecap="round"/>`;
+      }).join(''),
+    // 鞋印：前掌＋鞋跟，中間有紋路
+    // 前掌（大拇趾那側較寬）與鞋跟分開，中間留一道空隙
+    shoe: () => '<path d="M-1.8 -1.9 C.5 -2.6 3.2 -3.4 5.4 -3.1 C7.4 -2.8 8.2 -1 7.8 .6 C7.4 2.2 5.6 2.8 3.6 2.6 C1.6 2.4 0 2 -1.8 1.7 Z"/>' +
+      '<path d="M-2.8 -1.8 L-2.8 1.6 C-3.8 2.1 -5.6 2.2 -6.6 1.4 C-7.4 .7 -7.4 -.9 -6.6 -1.6 C-5.6 -2.4 -3.8 -2.3 -2.8 -1.8 Z"/>'
+  };
+  // four＝true：卡片用，動物畫四隻腳（左前、右前、左後、右後交錯），鞋印維持兩隻腳
+  function fpSvg(kind, color, edge, w, h, four, up) {
+    const foot = FOOT[kind]();
+    const big = kind === 'wolf' ? 1.1 : kind === 'turtle' ? 0.85 : kind === 'shoe' && four ? 1.3 : 1;
+    const pair = (x, y, flip) => `<g transform="translate(${x} ${y}) scale(${big} ${flip ? -big : big})">${foot}</g>`;
+    const style = kind === 'turtle' ? `fill="${color}" stroke="${color}"` : `fill="${color}" stroke="${edge}" stroke-width=".9"`;
+    const feet = !four ? pair(9, 7.5, false) + pair(27, 18.5, true)
+      // 卡片：2×2 方陣（前腳一排、後腳一排，左右腳並排不交錯）；鞋印為左右並排一對
+      : kind === 'shoe' ? pair(20, 7, false) + pair(20, 19, true)
+      : pair(11, 7, false) + pair(11, 19, true) + pair(29, 7, false) + pair(29, 19, true);
+    const L = four ? 40 : 36;
+    // up＝true：直向，腳印往上走（整組轉 -90°）
+    return up
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 26 ${L}"><g transform="translate(0 ${L}) rotate(-90)" ${style}>` + feet + '</g></svg>'
+      : `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${L} 26"><g ${style}>` + feet + '</g></svg>';
+  }
+
   /* ───── 頭像：自拍用上傳的圖，其他用內建 SVG ───── */
   function avatarTag(runner, size) {
     if (runner && runner.avatar === 'selfie' && runner.avatarImg) {
@@ -195,6 +244,6 @@
 
   window.RT = {
     C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, parseGPX, loadCourses, loadCourseGeo, courseLabel,
-    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
+    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, fpKind, fpSvg, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();
