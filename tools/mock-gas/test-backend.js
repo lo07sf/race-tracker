@@ -1,0 +1,95 @@
+/* 後端流程測試：先啟動 server.js，再執行 node tools/mock-gas/test-backend.js [port] */
+'use strict';
+const BASE = 'http://127.0.0.1:' + (process.argv[2] || 8770);
+const post = (q, body) => fetch(BASE + '/exec' + q, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) }).then((r) => r.text()).then((t) => { try { return JSON.parse(t); } catch { return t; } });
+const get = (q) => fetch(BASE + '/exec' + q).then((r) => r.json());
+const sim = (q) => fetch(BASE + '/mock/sim?' + new URLSearchParams(q)).then((r) => r.json());
+let fails = 0;
+const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') + name + (cond ? '' : '  ← ' + JSON.stringify(extra))); if (!cond) fails++; };
+
+(async () => {
+  const course = (id, start, finish, off, gun) => ({ id, label: id, start, finish, official_m: off, gun });
+  // tpe2026_42k 起終點（取自 GPX 首尾點）
+  const gpx = await (await fetch(BASE + '/course/tpe2026_42k.gpx')).text();
+  const pts = [...gpx.matchAll(/lat="([\d.]+)" lon="([\d.]+)"/g)].map((m) => [+m[1], +m[2]]);
+  const S = pts[0], F = pts[pts.length - 1];
+
+  console.log('1. 輸入檢查');
+  check('名字空白 → bad_name', (await post('', { action: 'register', name: ' ', birthday: '1990-05-12' })).error === 'bad_name');
+  check('生日格式錯 → bad_birthday', (await post('', { action: 'register', name: 'A', birthday: '19900512' })).error === 'bad_birthday');
+  check('未來生日 → bad_birthday', (await post('', { action: 'register', name: 'A', birthday: '2999-01-01' })).error === 'bad_birthday');
+
+  console.log('2. 比賽模式：建立 → 開始 → 等待 → 跨線起跑 → 抵達終點自動完賽');
+  const reg = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: course('tpe2026_42k', S, F, 42195, Date.now() - 3600e3) });
+  check('register ok、state=ready、10 碼編號', reg.ok && reg.runner.state === 'ready' && /^[a-z2-9]{10}$/.test(reg.id), reg);
+  const again = await post('', { action: 'register', name: ' 小明 ', birthday: '1990-05-12', avatar: 'cheetah', course: null });
+  check('同名同生日 → 同編號、同 token', again.id === reg.id && again.token === reg.token, again);
+  // 時間軸：鳴槍 4 小時前；會場等待＋前 10 km 在 148～90 分鐘前；後 33 km（6.7 m/s，低於 9 m/s 上限）在 83～1 分鐘前
+  const reg2 = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: course('tpe2026_42k', S, F, 42195, Date.now() - 4 * 3600e3) });
+  const { id, token } = reg2;
+  check('錯誤 token 不能開始', (await post('', { action: 'start', id, token: 'x' })).error === 'unauthorized');
+  const st = await post('', { action: 'start', id, token });
+  check('開始 → waiting', st.runner.state === 'waiting', st);
+  check('ready 時讀取不回位置點', (await get('?r=' + id)).points.length === 0);
+  await sim({ u: id, t: 'wrongtoken', file: 'tpe2026_42k.gpx', to: 2000, end: Date.now() - 3600e3 });
+  check('錯誤 token 的位置不寫入', (await get('?r=' + id)).points.length === 0);
+  // 會場等待 20 筆 → 跑 10 km
+  const now = Date.now();
+  await sim({ u: id, t: token, file: 'tpe2026_42k.gpx', from: 0, to: 10000, pace: 330, hold: 20, end: now - 90 * 60e3 });
+  let g = await get('?r=' + id + '&after=1');
+  check('跨線後 → running、有 startedAt', g.runner.state === 'running' && g.runner.startedAt > 0, g.runner);
+  check('累計距離約 10 km（9.5–10.8）', g.runner.runDist > 9500 && g.runner.runDist < 10800, g.runner.runDist);
+  check('位置點有回傳', g.points.length > 100, g.points.length);
+  const cursor = g.cursor;
+  // 繼續跑到終點
+  await sim({ u: id, t: token, file: 'tpe2026_42k.gpx', from: 10000, to: 43000, pace: 150, end: now - 60e3 });
+  g = await get('?r=' + id + '&after=' + cursor);
+  check('抵達終點 → finished（auto）', g.runner.state === 'finished' && g.runner.reason === 'auto', g.runner);
+  check('增量讀取只回新點', g.points.length > 0 && g.points.every((p) => p.ts > 0), g.points.length);
+  const fin = g.runner.finishedAt;
+  await sim({ u: id, t: token, file: 'tpe2026_42k.gpx', from: 42000, to: 42195, pace: 600, end: Date.now() });
+  g = await get('?r=' + id + '&after=1');
+  check('完賽後的位置不再記錄／不回傳', g.points.every((p) => p.ts <= fin), g.points.length);
+  const rs = await post('', { action: 'resume', id, token });
+  check('「按錯了」恢復 → running', rs.runner && rs.runner.state === 'running', rs);
+  check('手動完賽 → finished（manual）', (await post('', { action: 'finish', id, token })).runner.reason === 'manual');
+  const rr = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'turtle', course: null });
+  check('完賽後重新建立 → 新 session、自由跑、token 不變', rr.runner.sess === reg2.runner.sess + 1 && rr.runner.mode === 'free' && rr.token === token, rr.runner);
+  check('新 session 看不到舊位置', (await get('?r=' + id + '&after=1')).points.length === 0);
+
+  console.log('3. 自由跑：開始立即計時、逾時自動結束');
+  const f = await post('', { action: 'register', name: 'Amy', birthday: '1985-01-31', avatar: 'corgi', course: null });
+  const fs = await post('', { action: 'start', id: f.id, token: f.token });
+  check('自由跑開始 → running、startedAt=按下時間', fs.runner.state === 'running' && Math.abs(fs.runner.startedAt - Date.now()) < 5000, fs.runner);
+  await sim({ u: f.id, t: f.token, file: 'scb2027_12k.gpx', from: 0, to: 3000, pace: 360, end: Date.now() + 3 * 360e3 + 20e3 }); // 位置點都在按下開始之後
+  g = await get('?r=' + f.id + '&after=1');
+  check('自由跑累計距離約 3 km', g.runner.runDist > 2700 && g.runner.runDist < 3400, g.runner.runDist);
+  await fetch(BASE + '/mock/age?id=' + f.id + '&ms=' + 3 * 3600e3);
+  g = await get('?r=' + f.id + '&after=1');
+  check('3 小時沒新位置 → finished（timeout）', g.runner.state === 'finished' && g.runner.reason === 'timeout', g.runner);
+
+  console.log('4. 取消分享');
+  const c = await post('', { action: 'register', name: 'Bob', birthday: '1979-12-01', avatar: 'wolf', course: course('scb2027_21k', S, F, 21097.5, Date.now()) });
+  await post('', { action: 'start', id: c.id, token: c.token });
+  const cc = await post('', { action: 'cancel', id: c.id, token: c.token });
+  check('取消 → cancelled', cc.runner.state === 'cancelled', cc.runner);
+  check('取消後讀取不回位置', (await get('?r=' + c.id)).points.length === 0);
+  check('不存在的編號 → not_found', (await get('?r=nosuchid99')).error === 'not_found');
+
+  console.log('5. 自拍頭像');
+  const big = 'data:image/jpeg;base64,' + 'A'.repeat(50000);
+  check('過大的頭像被拒', (await post('', { action: 'register', name: 'C', birthday: '2000-02-02', avatar: 'selfie', avatarImg: big })).error === 'bad_avatar');
+  const okImg = 'data:image/jpeg;base64,' + 'A'.repeat(8000);
+  const s = await post('', { action: 'register', name: 'C', birthday: '2000-02-02', avatar: 'selfie', avatarImg: okImg });
+  check('一般大小頭像 ok', s.ok && s.runner.avatarImg === okImg, s.error);
+
+  console.log('6. 每日清理');
+  await fetch(BASE + '/mock/age?id=' + c.id + '&ms=' + 4 * 86400e3);
+  await fetch(BASE + '/mock/purge');
+  check('取消超過 3 天的跑者被刪除', (await get('?r=' + c.id)).error === 'not_found');
+  g = await get('?r=' + id + '&after=1');
+  check('進行中的跑者保留、epoch 增加', g.ok && g.epoch >= 2, g.epoch);
+
+  console.log(fails ? '\n✗ ' + fails + ' 項失敗' : '\n全部通過');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

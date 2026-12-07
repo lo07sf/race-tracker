@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>html,body,#m{margin:0;height:100%}.km{font:bold 11px sans-serif;background:#fff;border:1px solid #333;border-radius:8px;padding:0 3px;white-space:nowrap}.ttl{position:absolute;z-index:999;top:6px;left:50px;background:#fff;padding:4px 8px;font:bold 16px sans-serif;border:1px solid #999}</style>
+</head><body><div id="m"></div><div class="ttl" id="t"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const key = new URLSearchParams(location.search).get('k');
+fetch('routes.json').then(r => r.json()).then(all => {
+  const c = all[key];
+  document.getElementById('t').textContent = c.title + '  ' + (c.len || '');
+  const m = L.map('m', { zoomControl: false });
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(m);
+  const pl = L.polyline(c.pts, { color: '#e0342b', weight: 4, opacity: .85 }).addTo(m);
+  // 每公里標記
+  let acc = 0, next = 1000;
+  const R = 6371000, rad = x => x * Math.PI / 180;
+  const hav = (a, b) => { const s = Math.sin(rad(b[0]-a[0])/2)**2 + Math.cos(rad(a[0]))*Math.cos(rad(b[0]))*Math.sin(rad(b[1]-a[1])/2)**2; return 2*R*Math.asin(Math.sqrt(s)); };
+  const step = Number(new URLSearchParams(location.search).get('step')) || (c.target > 15000 ? 2500 : 1000);
+  next = step;
+  for (let i = 1; i < c.pts.length; i++) {
+    acc += hav(c.pts[i-1], c.pts[i]);
+    while (acc >= next) {
+      L.marker(c.pts[i], { icon: L.divIcon({ className: '', html: '<span class="km">' + (next/1000) + '</span>' }) }).addTo(m);
+      next += step;
+    }
+  }
+  L.circleMarker(c.pts[0], { radius: 7, color: '#090', fillOpacity: 1 }).addTo(m);
+  L.circleMarker(c.pts[c.pts.length-1], { radius: 7, color: '#000', fillOpacity: 1 }).addTo(m);
+  const bb = new URLSearchParams(location.search).get('bb'); if (bb) { const q = bb.split(',').map(Number); m.fitBounds([[q[0], q[1]], [q[2], q[3]]]); } else m.fitBounds(pl.getBounds(), { padding: [20, 20] });
+});
+</script></body></html>

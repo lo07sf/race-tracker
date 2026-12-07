@@ -1,0 +1,436 @@
+/**
+ * 路跑即時追蹤 — Google Sheet 後端（Apps Script Web App）
+ *
+ * 每位跑者以「名字＋生日」算出固定的跑者編號（HMAC，無法反推），並配一把個人金鑰 token。
+ * 生日本身不儲存。一次分享＝一個 session；分享結束 3 天後連同位置紀錄自動刪除。
+ *
+ * POST /exec?u=<id>&t=<token>          OwnTracks 回報位置（HTTP 模式）
+ * POST /exec  body={action:'register', name, birthday, avatar, avatarImg, course}   建立／接續跑者
+ * POST /exec  body={action:'start'|'finish'|'resume'|'cancel', id, token}            變更分享狀態
+ * GET  /exec?r=<id>&after=<列號>       觀看頁輪詢：跑者狀態＋新位置點（&meta=1 只回狀態）
+ * GET  /exec?action=ping                 健康檢查
+ *
+ * 狀態：ready（已建立，尚未按開始）→ waiting（比賽：等待跨過起跑線）→ running → finished
+ *       自由跑按開始直接 running；任何時候可 cancel。
+ *
+ * 首次使用：在編輯器執行 setup()（建立分頁、密鑰與每日清理排程），再部署為網頁應用程式。
+ * 注意：網址參數不可用 sid（Google 保留字）。
+ */
+
+const LOG_SHEET = 'log';
+const LOG_HEADERS = ['received_at', 'rid', 'sess', 'ts', 'lat', 'lon', 'alt', 'spd', 'acc', 'batt'];
+const RUN_SHEET = 'runners';
+const RUN_HEADERS = ['id', 'name', 'avatar', 'avatar_img', 'mode', 'course_id', 'course_label',
+  'start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'official_m', 'gun',
+  'token', 'sess', 'state', 'created', 'updated', 'started_at', 'finished_at', 'reason',
+  'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist'];
+const NUM_FIELDS = ['start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'official_m', 'gun', 'sess', 'created', 'updated',
+  'started_at', 'finished_at', 'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt', 'dist_ts', 'dist_lat', 'dist_lon', 'run_dist'];
+
+const KEEP_MS = 3 * 86400e3;        // 分享結束後保留 3 天
+const IDLE_END_MS = 2 * 3600e3;     // 2 小時沒有新位置 → 自動結束
+const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 → 12 小時後結束
+const GUN_EARLY_MS = 30 * 60e3;     // 鳴槍前 30 分鐘以前的移動不算起跑
+const NEAR_START_M = 120;           // 起跑線附近
+const LEAVE_START_M = 300;          // 離開起跑線這麼遠 → 判定已起跑
+const FINISH_M = 100;               // 終點附近
+const FINISH_FRAC = 0.85;           // 至少跑了官方距離的 85% 才可能是抵達終點（避免路線中途經過終點）
+const MAX_ACC_M = 50;               // 精度太差的點不用於起跑／距離判斷
+const MAX_SPEED_MS = 9;             // 兩點間超過此速度視為飄點
+const DEDUPE_TTL_SEC = 21600;
+const GET_CACHE_SEC = 5;
+const MAX_AVATAR = 45000;           // 自拍頭像 dataURL 上限（儲存格上限 50,000 字元）
+
+/* ───────────── 初始化 ───────────── */
+
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  [[LOG_SHEET, LOG_HEADERS], [RUN_SHEET, RUN_HEADERS]].forEach(function (x) {
+    const sh = ss.getSheetByName(x[0]) || ss.insertSheet(x[0]);
+    sh.getRange(1, 1, 1, x[1].length).setValues([x[1]]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  });
+  ss.getSheetByName(LOG_SHEET).getRange('D:D').setNumberFormat('0');
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
+  if (!props.getProperty('EPOCH')) props.setProperty('EPOCH', '1');
+  const has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'purge'; });
+  if (!has) ScriptApp.newTrigger('purge').timeBased().everyDays(1).atHour(4).create();
+  Logger.log('完成：已建立 log / runners 分頁、密鑰與每日 04:00 清理排程。接著請「部署 → 管理部署作業 → 編輯 → 新版本」。');
+}
+
+/* ───────────── 入口 ───────────── */
+
+function doPost(e) {
+  const p = (e && e.parameter) || {};
+  const body = parseBody_(e);
+  if (p.u) return ownTracks_(String(p.u), String(p.t || ''), body);
+  const act = body && body.action;
+  if (act === 'register') return json_(register_(body));
+  if (act === 'start' || act === 'finish' || act === 'resume' || act === 'cancel') return json_(changeState_(act, body));
+  return json_({ ok: false, error: 'bad_action' });
+}
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.action === 'ping') return json_({ ok: true, now: Date.now() });
+  if (p.r) return text_(read_(String(p.r), p));
+  return json_({ ok: false, error: 'bad_request' });
+}
+
+/* ───────────── 跑者：建立／狀態 ───────────── */
+
+function register_(b) {
+  const name = String(b.name || '').replace(/\s+/g, ' ').trim().normalize('NFC');
+  const bday = String(b.birthday || '');
+  if (!name || name.length > 20) return { ok: false, error: 'bad_name' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bday) || isNaN(Date.parse(bday)) || Date.parse(bday) > Date.now() || bday < '1900-01-01') {
+    return { ok: false, error: 'bad_birthday' };
+  }
+  const avatar = /^(turtle|corgi|wolf|antelope|cheetah|selfie)$/.test(b.avatar) ? b.avatar : 'turtle';
+  let avatarImg = '';
+  if (avatar === 'selfie') {
+    avatarImg = String(b.avatarImg || '');
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(avatarImg) || avatarImg.length > MAX_AVATAR) {
+      return { ok: false, error: 'bad_avatar' };
+    }
+  }
+  const c = b.course;
+  let course = null;
+  if (c && c.id) {
+    course = {
+      id: String(c.id).slice(0, 40), label: String(c.label || '').slice(0, 60),
+      start_lat: num_(c.start && c.start[0]), start_lon: num_(c.start && c.start[1]),
+      finish_lat: num_(c.finish && c.finish[0]), finish_lon: num_(c.finish && c.finish[1]),
+      official_m: num_(c.official_m), gun: num_(c.gun)
+    };
+    if (course.start_lat === '' || course.finish_lat === '' || !(course.official_m > 0)) return { ok: false, error: 'bad_course' };
+  }
+
+  const id = makeId_(name, bday);
+  return withLock_(function () {
+    const now = Date.now();
+    let r = findRunner_(id);
+    if (r) checkTimeout_(r, now);
+    if (r && (r.state === 'waiting' || r.state === 'running')) {
+      return { ok: true, id: id, token: r.token, resumed: true, runner: public_(r) }; // 分享進行中 → 直接接續，賽道不變
+    }
+    if (!r) r = { id: id, token: randomToken_(), sess: 0, created: now, _row: 0 };
+    blankSession_(r);
+    r.sess = (Number(r.sess) || 0) + 1;
+    r.name = name; r.avatar = avatar; r.avatar_img = avatarImg;
+    r.mode = course ? 'race' : 'free';
+    const cv = course || {};
+    r.course_id = course ? cv.id : ''; r.course_label = course ? cv.label : '';
+    ['start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'official_m', 'gun'].forEach(function (k) { r[k] = course ? cv[k] : ''; });
+    r.state = 'ready'; r.updated = now;
+    saveRunner_(r);
+    return { ok: true, id: id, token: r.token, runner: public_(r) };
+  });
+}
+
+function changeState_(act, b) {
+  return withLock_(function () {
+    const r = findRunner_(String(b.id || ''));
+    if (!r || String(b.token || '') !== r.token) return { ok: false, error: 'unauthorized' };
+    const now = Date.now();
+    checkTimeout_(r, now);
+    if (act === 'start') {
+      if (r.state !== 'ready' && r.state !== 'waiting' && r.state !== 'running') return { ok: false, error: 'bad_state', runner: public_(r) };
+      if (r.state === 'ready') {
+        if (r.mode === 'free') { r.state = 'running'; r.started_at = now; }
+        else r.state = 'waiting';
+      }
+    } else if (act === 'finish') {
+      if (r.state !== 'waiting' && r.state !== 'running') return { ok: true, runner: public_(r) };
+      r.state = 'finished'; r.finished_at = now; r.reason = 'manual';
+    } else if (act === 'resume') {
+      if (r.state !== 'finished') return { ok: true, runner: public_(r) };
+      r.state = r.started_at ? 'running' : 'waiting'; r.finished_at = ''; r.reason = '';
+    } else if (act === 'cancel') {
+      r.state = 'cancelled'; r.reason = 'cancel';
+    }
+    r.updated = now;
+    saveRunner_(r);
+    return { ok: true, runner: public_(r) };
+  });
+}
+
+/* ───────────── OwnTracks 回報 ───────────── */
+
+function ownTracks_(id, token, body) {
+  const raw = Array.isArray(body) ? body : [body];
+  const locs = raw.filter(function (it) { return it && it._type === 'location' && it.tst; })
+    .map(function (it) {
+      return { ts: toMs_(it.tst), lat: num_(it.lat), lon: num_(it.lon), alt: num_(it.alt),
+        spd: it.vel === undefined || it.vel === '' ? '' : Number(it.vel) / 3.6, acc: num_(it.acc), batt: num_(it.batt) };
+    })
+    .filter(function (q) { return q.ts && q.lat !== '' && q.lon !== ''; })
+    .sort(function (a, b) { return a.ts - b.ts; });
+
+  withLock_(function () {
+    const r = findRunner_(id);
+    if (!r || token !== r.token) return;
+    const now = Date.now();
+    // 以這批最新一點的時間判斷逾時：手機斷訊後補傳的舊點不會讓分享被誤判結束
+    const newest = locs.reduce(function (m, q) { return Math.max(m, q.ts); }, 0);
+    checkTimeout_(r, Math.min(now, newest || now));
+    if (r.state === 'finished' || r.state === 'cancelled') { saveIfDirty_(r); return; } // 已停止分享：不再記錄
+
+    const cache = CacheService.getScriptCache();
+    const keys = locs.map(function (q) { return 'ts_' + id + '_' + r.sess + '_' + q.ts; });
+    const seen = keys.length ? cache.getAll(keys) : {};
+    const rows = [], fresh = {};
+    locs.forEach(function (q, i) {
+      if (seen[keys[i]] || fresh[keys[i]]) return;
+      fresh[keys[i]] = '1';
+      rows.push([new Date(now), id, r.sess, q.ts, q.lat, q.lon, q.alt, q.spd, q.acc, q.batt]);
+      step_(r, q);
+    });
+    if (rows.length) {
+      const sh = sheet_(LOG_SHEET, LOG_HEADERS);
+      sh.getRange(sh.getLastRow() + 1, 1, rows.length, LOG_HEADERS.length).setValues(rows);
+      cache.putAll(fresh, DEDUPE_TTL_SEC);
+      r.updated = now;
+      r._dirty = true;
+    }
+    saveIfDirty_(r);
+  });
+  return text_('[]'); // OwnTracks 預期回應為 JSON 陣列
+}
+
+/** 依一個新位置推進跑者狀態：起跑偵測、距離累計、抵達終點 */
+function step_(r, q) {
+  if (!(q.ts > (Number(r.last_ts) || 0))) return; // 補傳的舊點只存紀錄，不影響狀態
+  r.last_ts = q.ts; r.last_lat = q.lat; r.last_lon = q.lon;
+  if (q.batt !== '') r.last_batt = q.batt;
+  const good = q.acc === '' || q.acc <= MAX_ACC_M;
+  if (!good) return;
+
+  if (r.state === 'waiting' && r.mode === 'race') {
+    if (r.gun && q.ts < r.gun - GUN_EARLY_MS) return; // 太早，可能是熱身或走去寄物
+    const ds = hav_(q.lat, q.lon, r.start_lat, r.start_lon);
+    if (ds <= NEAR_START_M) r.near_ts = q.ts;
+    else if (ds >= LEAVE_START_M && r.near_ts) {
+      r.state = 'running'; r.started_at = r.near_ts; // 最後一次在起跑線附近的時間 ≈ 跨線時間
+      r.dist_ts = q.ts; r.dist_lat = q.lat; r.dist_lon = q.lon; r.run_dist = ds;
+    }
+    return;
+  }
+  if (r.state !== 'running' || q.ts < (Number(r.started_at) || 0)) return;
+  if (r.dist_ts) {
+    const d = hav_(r.dist_lat, r.dist_lon, q.lat, q.lon), dt = (q.ts - r.dist_ts) / 1000;
+    if (dt <= 0 || d / dt > MAX_SPEED_MS) return; // 飄點
+    r.run_dist = (Number(r.run_dist) || 0) + d;
+  }
+  r.dist_ts = q.ts; r.dist_lat = q.lat; r.dist_lon = q.lon;
+  if (r.mode === 'race' && r.official_m && r.run_dist >= FINISH_FRAC * r.official_m &&
+      hav_(q.lat, q.lon, r.finish_lat, r.finish_lon) <= FINISH_M) {
+    r.state = 'finished'; r.finished_at = q.ts; r.reason = 'auto';
+  }
+}
+
+/** 太久沒有新位置 → 自動結束分享 */
+function checkTimeout_(r, now) {
+  if (r.state !== 'waiting' && r.state !== 'running') return;
+  if (r.last_ts ? now - r.last_ts > IDLE_END_MS : now - r.updated > READY_EXPIRE_MS) {
+    r.state = 'finished'; r.finished_at = r.last_ts || r.updated; r.reason = 'timeout'; r.updated = now; r._dirty = true;
+  }
+}
+
+/* ───────────── 讀取（觀看頁／設定頁輪詢） ───────────── */
+
+function read_(id, p) {
+  const after = Math.max(1, parseInt(p.after || '1', 10) || 1);
+  const metaOnly = p.meta === '1';
+  const cache = CacheService.getScriptCache();
+  const ver = cache.get('v_' + id) || '0'; // 跑者資料一變動版本就變，快取立即失效
+  const ck = 'g_' + id + '_' + ver + '_' + after + (metaOnly ? '_m' : '');
+  const hit = cache.get(ck);
+  if (hit) return hit;
+
+  let r = findRunner_(id);
+  if (!r) return JSON.stringify({ ok: false, error: 'not_found' });
+  const now = Date.now();
+  if ((r.state === 'waiting' || r.state === 'running')) {
+    const probe = Object.assign({}, r);
+    checkTimeout_(probe, now);
+    if (probe._dirty) r = withLock_(function () { const x = findRunner_(id); checkTimeout_(x, Date.now()); saveIfDirty_(x); return x; });
+  }
+
+  const sh = sheet_(LOG_SHEET, LOG_HEADERS);
+  const last = sh.getLastRow();
+  let points = [];
+  if (!metaOnly && r.state !== 'cancelled' && r.state !== 'ready' && last > after) {
+    const vals = sh.getRange(after + 1, 1, last - after, LOG_HEADERS.length).getValues();
+    const sess = Number(r.sess), fin = Number(r.finished_at) || Infinity;
+    points = vals.filter(function (v) { return String(v[1]) === id && Number(v[2]) === sess && Number(v[3]) <= fin; })
+      .map(function (v) { return { ts: v[3], lat: v[4], lon: v[5], alt: nul_(v[6]), spd: nul_(v[7]), acc: nul_(v[8]), batt: nul_(v[9]) }; });
+  }
+  const epoch = Number(PropertiesService.getScriptProperties().getProperty('EPOCH') || 1);
+  const out = JSON.stringify({ ok: true, now: now, epoch: epoch, cursor: last, runner: public_(r), points: points });
+  if (out.length < 90000) cache.put(ck, out, GET_CACHE_SEC);
+  return out;
+}
+
+/** 對外公開的跑者資料（不含 token 與內部欄位） */
+function public_(r) {
+  return {
+    id: r.id, name: r.name, avatar: r.avatar, avatarImg: r.avatar_img || null, mode: r.mode, sess: Number(r.sess),
+    course: r.mode === 'race' ? { id: r.course_id, label: r.course_label, official_m: r.official_m, gun: r.gun || null } : null,
+    state: r.state, startedAt: r.started_at || null, finishedAt: r.finished_at || null, reason: r.reason || null,
+    lastTs: r.last_ts || null, lastLat: nul_(r.last_lat), lastLon: nul_(r.last_lon), batt: nul_(r.last_batt),
+    runDist: Math.round(Number(r.run_dist) || 0)
+  };
+}
+
+/* ───────────── 每日清理（setup() 會建立 04:00 排程） ───────────── */
+
+function purge() {
+  withLock_(function () {
+    const now = Date.now();
+    const rs = sheet_(RUN_SHEET, RUN_HEADERS);
+    const keep = [], alive = {};
+    loadRunners_().forEach(function (r) {
+      checkTimeout_(r, now);
+      const active = r.state === 'waiting' || r.state === 'running' || (r.state === 'ready' && now - r.updated < KEEP_MS);
+      const recent = (r.state === 'finished' || r.state === 'cancelled') && now - r.updated < KEEP_MS;
+      if (active || recent) { keep.push(r); alive[r.id] = Number(r.sess); }
+    });
+    rewrite_(rs, RUN_HEADERS, keep.map(toRow_));
+
+    const ls = sheet_(LOG_SHEET, LOG_HEADERS);
+    const n = ls.getLastRow() - 1;
+    const rows = n > 0 ? ls.getRange(2, 1, n, LOG_HEADERS.length).getValues() : [];
+    const kept = rows.filter(function (v) { return alive[String(v[1])] === Number(v[2]); });
+    if (kept.length !== rows.length) {
+      rewrite_(ls, LOG_HEADERS, kept);
+      const props = PropertiesService.getScriptProperties();
+      props.setProperty('EPOCH', String(Number(props.getProperty('EPOCH') || 1) + 1)); // 列號變了，通知前端重抓
+    }
+    Logger.log('清理完成：保留跑者 ' + keep.length + ' 位、位置 ' + kept.length + ' 筆（刪除 ' + (rows.length - kept.length) + ' 筆）');
+  });
+}
+
+function rewrite_(sh, headers, rows) {
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, headers.length).clearContent();
+  if (rows.length) sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  if (sh.getMaxRows() > rows.length + 50) sh.deleteRows(rows.length + 2, sh.getMaxRows() - rows.length - 50);
+}
+
+/* ───────────── 測試（在編輯器直接執行） ───────────── */
+
+function testFlow() {
+  const reg = register_({ name: '測試跑者', birthday: '1990-05-12', avatar: 'corgi', course: null });
+  Logger.log(JSON.stringify(reg));
+  Logger.log(JSON.stringify(changeState_('start', { id: reg.id, token: reg.token })));
+  const t = Math.floor(Date.now() / 1000);
+  ownTracks_(reg.id, reg.token, [
+    { _type: 'location', tst: t - 20, lat: 25.0330, lon: 121.5654, acc: 5, vel: 10, batt: 90 },
+    { _type: 'location', tst: t - 10, lat: 25.0335, lon: 121.5660, acc: 5, vel: 10, batt: 90 }
+  ]);
+  Logger.log(read_(reg.id, { after: '1' }));
+}
+
+/* ───────────── 試算表存取 ───────────── */
+
+function sheet_(name, headers) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function loadRunners_() {
+  const sh = sheet_(RUN_SHEET, RUN_HEADERS);
+  const n = sh.getLastRow() - 1;
+  if (n < 1) return [];
+  return sh.getRange(2, 1, n, RUN_HEADERS.length).getValues().map(function (v, i) {
+    const r = { _row: i + 2 };
+    RUN_HEADERS.forEach(function (h, j) { r[h] = v[j]; });
+    NUM_FIELDS.forEach(function (h) { r[h] = r[h] === '' ? '' : Number(r[h]); });
+    r.id = String(r.id); r.token = String(r.token);
+    return r;
+  }).filter(function (r) { return r.id; });
+}
+
+function findRunner_(id) {
+  if (!id) return null;
+  return loadRunners_().find(function (r) { return r.id === id; }) || null;
+}
+
+function toRow_(r) { return RUN_HEADERS.map(function (h) { return r[h] === undefined || r[h] === null ? '' : r[h]; }); }
+
+function saveRunner_(r) {
+  const sh = sheet_(RUN_SHEET, RUN_HEADERS);
+  if (!r._row) r._row = sh.getLastRow() + 1;
+  sh.getRange(r._row, 1, 1, RUN_HEADERS.length).setValues([toRow_(r)]);
+  r._dirty = false;
+  CacheService.getScriptCache().put('v_' + r.id, String(Date.now()) + Math.random().toString(36).slice(2, 6), DEDUPE_TTL_SEC);
+}
+
+function saveIfDirty_(r) { if (r && r._dirty) saveRunner_(r); }
+
+function blankSession_(r) {
+  ['started_at', 'finished_at', 'reason', 'near_ts', 'last_ts', 'last_lat', 'last_lon', 'last_batt',
+    'dist_ts', 'dist_lat', 'dist_lon'].forEach(function (k) { r[k] = ''; });
+  r.run_dist = 0;
+}
+
+/* ───────────── 工具函式 ───────────── */
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+/** 名字＋生日 → 10 碼跑者編號（以伺服器密鑰做 HMAC，無法從編號反推生日） */
+function makeId_(name, bday) {
+  const secret = PropertiesService.getScriptProperties().getProperty('SECRET');
+  if (!secret) throw new Error('尚未執行 setup()');
+  const sig = Utilities.computeHmacSha256Signature(name.toLowerCase() + '|' + bday, secret);
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let s = '';
+  for (let i = 0; i < 10; i++) s += abc[(sig[i] & 0xff) % abc.length];
+  return s;
+}
+
+function hav_(la1, lo1, la2, lo2) {
+  const R = 6371000, rad = Math.PI / 180;
+  const a = Math.sin((la2 - la1) * rad / 2) ** 2 + Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin((lo2 - lo1) * rad / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+}
+
+function parseBody_(e) {
+  if (e && e.postData && e.postData.contents) {
+    try { return JSON.parse(e.postData.contents); } catch (err) { /* 非 JSON */ }
+  }
+  return {};
+}
+
+/** 秒或毫秒都接受，一律轉成毫秒 */
+function toMs_(v) {
+  const n = num_(v);
+  if (n === '') return 0;
+  return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+}
+
+function num_(v) {
+  if (v === null || v === undefined || v === '') return '';
+  const n = parseFloat(v);
+  return isNaN(n) ? '' : n;
+}
+
+function nul_(v) { return v === '' || v === undefined ? null : v; }
+
+function randomToken_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 16); }
+
+function json_(obj) { return text_(JSON.stringify(obj)); }
+
+function text_(s) { return ContentService.createTextOutput(s).setMimeType(ContentService.MimeType.JSON); }

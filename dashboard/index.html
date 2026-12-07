@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+  <title>即時位置 · 路跑即時追蹤</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="top-who">
+      <span id="hdrAv" class="hdr-av"></span>
+      <div class="top-title"><h1 id="title">即時位置</h1><div id="sub" class="muted small"></div></div>
+    </div>
+    <div id="status" class="status" data-state="idle" role="status" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="statusText">連線中…</span></div>
+  </header>
+
+  <div id="demoBanner" class="banner" hidden>示範模式：以下為<b>模擬資料</b>，不是真實位置</div>
+  <div id="errBanner" class="banner banner-err" hidden></div>
+
+  <section class="map-wrap">
+    <div id="map" aria-label="跑者位置地圖"></div>
+    <div class="map-btns">
+      <button id="followBtn" class="map-btn on" type="button" aria-pressed="true">跟隨中</button>
+      <button id="fitBtn" class="map-btn" type="button">全覽</button>
+    </div>
+  </section>
+  <div id="legend" class="legend"></div>
+
+  <main>
+    <section id="msgCard" class="card msg-card" hidden><div id="msgIcon" class="msg-icon"></div><div id="msgText"></div></section>
+
+    <section id="waitCard" class="hero card wait" hidden>
+      <div class="label" id="waitLabel">等待起跑・距離鳴槍</div>
+      <div class="big" id="countdown">–</div>
+      <p id="waitNote"></p>
+    </section>
+
+    <section id="heroCard" class="hero card" hidden>
+      <div id="doneHead" class="done-head" hidden><span class="medal">🏅</span><div><b id="doneTitle"></b><div class="muted small" id="doneSub"></div></div></div>
+      <div class="hero-row">
+        <div><div class="label" id="distLabel">已跑距離</div><div class="hero-num"><span id="dist">–</span><small> km</small></div></div>
+        <div class="hero-right"><div class="label" id="timeLabel">經過時間</div><div id="elapsed" class="hero-time">–</div></div>
+      </div>
+      <div id="progressBox" hidden>
+        <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progressBar"><span id="progressFill"></span></div>
+        <div class="progress-meta muted"><span id="progressPct"></span><span id="remain"></span></div>
+      </div>
+    </section>
+
+    <section id="tiles" class="tiles" hidden></section>
+
+    <section id="eleCard" class="card" hidden>
+      <h2>高度剖面</h2>
+      <div id="eleChart" class="chart" role="img" aria-label="高度剖面圖"></div>
+    </section>
+    <section id="paceCard" class="card" hidden>
+      <h2>配速變化 <span class="muted small">（越上面越快）</span></h2>
+      <div id="paceChart" class="chart" role="img" aria-label="配速變化圖"></div>
+    </section>
+    <section id="splitsCard" class="card" hidden>
+      <h2>每公里分段</h2>
+      <div class="table-wrap">
+        <table class="splits">
+          <thead><tr><th>公里</th><th>分段配速</th><th>累計時間</th></tr></thead>
+          <tbody id="splits"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="muted small">
+      <div id="updated">連線中…</div>
+      <div>每 <span id="pollSec">10</span> 秒自動更新 · 分享結束 3 天後此頁自動失效</div>
+    </footer>
+  </main>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="config.js"></script>
+<script src="avatars.js"></script>
+<script src="common.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
