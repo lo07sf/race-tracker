@@ -94,7 +94,7 @@ function register_(b) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(bday) || isNaN(Date.parse(bday)) || Date.parse(bday) > Date.now() || bday < '1900-01-01') {
     return { ok: false, error: 'bad_birthday' };
   }
-  const avatar = /^(turtle|corgi|wolf|antelope|cheetah|selfie)$/.test(b.avatar) ? b.avatar : 'turtle';
+  const avatar = /^(cheetah|tiger|horse|antelope|corgi|cat|rabbit|penguin|turtle|snail|drunk|wolf|selfie)$/.test(b.avatar) ? b.avatar : 'turtle';
   let avatarImg = '';
   if (avatar === 'selfie') {
     avatarImg = String(b.avatarImg || '');

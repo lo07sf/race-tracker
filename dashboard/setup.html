@@ -7,11 +7,22 @@
   <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0e0e0f" media="(prefers-color-scheme: dark)">
   <title>路跑即時追蹤 · 跑者設定</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="路跑追蹤">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="app">
   <div id="errBanner" class="banner banner-err" hidden></div>
+  <div id="installBar" class="install-bar" hidden>
+    <img src="icons/icon.svg" alt="" width="34" height="34">
+    <span class="ib-text"></span>
+    <button type="button" class="btn primary" data-install hidden>安裝</button>
+    <button type="button" class="ib-close" data-close aria-label="不要再提示">✕</button>
+  </div>
   <div id="root"><main><section class="card muted">載入中…</section></main></div>
 </div>
 <div id="sheetHost"></div>
@@ -22,5 +33,6 @@
 <script src="common.js"></script>
 <script src="selfie.js"></script>
 <script src="setup.js"></script>
+<script src="pwa.js"></script>
 </body>
 </html>

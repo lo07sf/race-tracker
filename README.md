@@ -32,6 +32,7 @@
 | `dashboard/selfie.js` | 自拍頭像：在手機上找臉、去背、裁成 128×128 |
 | `dashboard/avatars.js` | 內建動物頭像 |
 | `dashboard/config.js` | **網站設定：Apps Script 網址** |
+| `dashboard/manifest.json`、`sw.js`、`pwa.js`、`icons/` | PWA：讓設定頁能「加到主畫面」當 App 開啟（網路優先，離線時用上次存的頁面） |
 | `dashboard/course/` | 賽道 GPX 與 `courses.json`（賽事名稱、官方距離、鳴槍時間） |
 | `tools/mock-gas/` | 本機模擬後端與自動測試 |
 | `tools/course-builder/` | 製作賽道 GPX 的工具 |
@@ -126,3 +127,7 @@ node tools/mock-gas/test-backend.js 8770
 - 每位跑者有一把隨機金鑰（OwnTracks 連結裡的 `t=`），沒有金鑰無法送位置或改狀態
 - 觀看連結只含跑者編號，拿到連結的人才看得到
 - 自拍照只在手機上處理，只上傳 128×128 的小頭像
+
+## 素材來源
+
+- App 圖示：[OpenMoji](https://openmoji.org/library/emoji-1F47E/) 👾（1F47E），授權 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。另加淺紫底色做成 Android／iPhone 主畫面圖示

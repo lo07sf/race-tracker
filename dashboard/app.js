@@ -114,10 +114,27 @@
   const EMPTY = { type: 'FeatureCollection', features: [] };
 
   const { fpKind, fpSvg } = RT;
-  const fpUrl = (kind, w, h) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fpSvg(kind, css('--series-1'), css('--surface-1'), w, h));
+  // 腳印跟設定頁角色卡一致：單色，淺色模式黑、深色模式白；反光線用相反色
+  const INK = dark ? '#fff' : '#000', CUT = dark ? '#000' : '#fff';
+  const fpUrl = (kind, w, h) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fpSvg(kind, INK, CUT, w, h));
   function ensureFootprint(kind) {
     if (!mapReady || state.fpKind === kind) return;
     state.fpKind = kind;
+    // 蝸牛：不放腳印，改畫一整條半透明的滑液痕，上面疊一道斷續的白色反光
+    const vis = (l, on) => { if (map.getLayer(l)) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none'); };
+    const slime = kind === 'slime';
+    if (slime && !map.getLayer('done-slime')) {
+      const lay = { 'line-cap': 'round', 'line-join': 'round' };
+      map.addLayer({ id: 'done-slime', type: 'line', source: 'done-wave', layout: lay, paint: {
+        'line-color': INK, 'line-opacity': 0.45, 'line-blur': 1,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 14, 8, 17, 14] } }, 'start');
+      map.addLayer({ id: 'done-slime-hi', type: 'line', source: 'done-wave', layout: lay, paint: {
+        'line-color': CUT, 'line-opacity': 0.75, 'line-dasharray': [5, 4],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 14, 1.5, 17, 2.5],
+        'line-offset': ['interpolate', ['linear'], ['zoom'], 11, -0.8, 14, -1.8, 17, -3] } }, 'start');
+    }
+    vis('done-slime', slime); vis('done-slime-hi', slime); vis('done-fp', !slime);
+    if (slime) return;
     const id = 'fp-' + kind;
     const use = () => {
       if (state.fpKind !== kind) return;
@@ -135,6 +152,37 @@
     img.src = fpUrl(kind, 144, 104);
   }
 
+  /* 蝸牛滑液痕的波浪：沿已跑路線左右擺動。振幅、波長用「螢幕像素」換算成公尺，
+     縮放後重算，所以不管放大縮小，波浪看起來都差不多大；接近跑者那一段逐漸收回路線上 */
+  function updateSlimeWave() {
+    if (!mapReady || state.fpKind !== 'slime') return;
+    const src = map.getSource('done-wave'), g = state.doneLine && state.doneLine.geometry;
+    if (!g || g.coordinates.length < 2) { src.setData(EMPTY); return; }
+    const c = g.coordinates, lat0 = c[0][1] * Math.PI / 180;
+    const mx = 111320 * Math.cos(lat0), my = 110540;               // 每度經／緯的公尺數
+    const mPerPx = 156543.03 * Math.cos(lat0) / Math.pow(2, map.getZoom());
+    const A = 4 * mPerPx, L = 34 * mPerPx, step = L / 12;          // 振幅 4px、波長 34px
+    const P = c.map(([lon, lat]) => [(lon - c[0][0]) * mx, (lat - c[0][1]) * my]);
+    let total = 0;
+    for (let i = 1; i < P.length; i++) total += Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    if (total / step > 30000) { src.setData(state.doneLine); return; } // 點太多就不畫波浪（極少見）
+    const out = [];
+    let s = 0;
+    for (let i = 1; i < P.length; i++) {
+      const [x0, y0] = P[i - 1], [x1, y1] = P[i], len = Math.hypot(x1 - x0, y1 - y0);
+      if (!len) continue;
+      const nx = -(y1 - y0) / len, ny = (x1 - x0) / len;          // 法向量（往左）
+      for (let t = (s ? (step - (s % step)) % step : 0); t <= len; t += step) {
+        const at = s + t, k = Math.min(1, (total - at) / L, at / L); // 頭尾收斂
+        const o = A * k * Math.sin(2 * Math.PI * at / L);
+        out.push([c[0][0] + (x0 + (x1 - x0) * t / len + nx * o) / mx, c[0][1] + (y0 + (y1 - y0) * t / len + ny * o) / my]);
+      }
+      s += len;
+    }
+    out.push(c[c.length - 1]);
+    src.setData(line(out));
+  }
+
   function initMap() {
     map = new maplibregl.Map({
       container: 'map', style: 'https://tiles.openfreemap.org/styles/' + (dark ? 'dark' : 'positron'),
@@ -146,7 +194,8 @@
         if (l.type === 'symbol' && map.getLayoutProperty(l.id, 'text-field')) map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:zh-Hant'], ['get', 'name']]);
       }
       const blue = css('--series-1');
-      ['course', 'done', 'start'].forEach((s) => map.addSource(s, { type: 'geojson', data: EMPTY }));
+      ['course', 'done', 'done-wave', 'start'].forEach((s) => map.addSource(s, { type: 'geojson', data: EMPTY }));
+      map.on('zoomend', updateSlimeWave);
       const lay = { 'line-cap': 'round', 'line-join': 'round' };
       map.addLayer({ id: 'course', type: 'line', source: 'course', layout: lay, paint: { 'line-color': blue, 'line-opacity': dark ? 0.4 : 0.35, 'line-width': 6 } });
       // 已跑：底下一條淡淡的細線（縮小時仍看得出連續），上面疊腳印（ensureFootprint）
@@ -208,6 +257,8 @@
       } else done = line(d.pts.map((p) => [p.lon, p.lat]));
     }
     map.getSource('done').setData(done);
+    state.doneLine = done;
+    updateSlimeWave();
     const startPt = race ? [c.pts[0].lon, c.pts[0].lat] : (d.pts && d.pts.length ? [d.pts[0].lon, d.pts[0].lat] : null);
     const showStart = startPt && (r.state === 'waiting' || r.mode === 'free');
     map.getSource('start').setData(showStart ? { type: 'Feature', geometry: { type: 'Point', coordinates: startPt }, properties: {} } : EMPTY);
@@ -359,7 +410,7 @@
   }
   function renderLegend() {
     const r = state.runner;
-    const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap</span>';
+    const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap · 圖示 <a href="https://openmoji.org/" target="_blank" rel="noopener" style="color:inherit">OpenMoji</a></span>';
     const fp = '<img class="fp-i" alt="" src="' + fpUrl(fpKind(r), 26, 19) + '">';
     $('legend').innerHTML = r && r.mode === 'race'
       ? '<span>' + fp + '已跑</span><span><i style="background:var(--series-1);opacity:.35"></i>剩餘賽道</span>' + attr

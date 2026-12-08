@@ -161,52 +161,71 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   /* 腳印：依頭像換腳印種類；每個圖示是一對左右腳，朝 +x（行進方向） */
-  const FP_KIND = { cheetah: 'cat', corgi: 'dog', wolf: 'wolf', antelope: 'hoof', turtle: 'turtle' };
+  const FP_KIND = { cheetah: 'cat', tiger: 'cat', cat: 'cat', corgi: 'dog', wolf: 'hoof', horse: 'hoof', antelope: 'hoof', turtle: 'turtle', snail: 'slime', rabbit: 'rabbit', penguin: 'penguin', drunk: 'drunk' };
   const fpKind = (r) => FP_KIND[r && r.avatar] || 'shoe';
-  const FP_NAME = { cat: '貓科腳印', dog: '狗狗腳印', wolf: '犬科腳印', hoof: '羚羊蹄印', turtle: '烏龜爪印', shoe: '鞋印' };
-  const FOOT = {
-    // 貓科：圓腳趾、沒有爪痕、掌墊較寬
-    cat: () => '<ellipse cx="-2" cy="0" rx="3.1" ry="3.5"/>' +
-      [[2.6, -3.5], [4.3, -1.25], [4.3, 1.25], [2.6, 3.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.35"/>`).join(''),
-    // 狗：腳趾較橢圓，前方有爪痕
-    dog: () => '<ellipse cx="-2.2" cy="0" rx="2.8" ry="3.1"/>' +
-      [[2.2, -3.4, -35], [4, -1.1, -8], [4, 1.1, 8], [2.2, 3.4, 35]].map(([x, y, a]) =>
-        `<ellipse cx="${x}" cy="${y}" rx="1.5" ry="1.1" transform="rotate(${a} ${x} ${y})"/>` +
-        `<circle cx="${x + 2.2 * Math.cos(a * Math.PI / 180)}" cy="${y + 2.2 * Math.sin(a * Math.PI / 180)}" r=".55"/>`).join(''),
-    // 狼：較大、較長，腳趾往前集中，爪痕明顯
-    wolf: () => '<ellipse cx="-3" cy="0" rx="2.9" ry="3"/>' +
-      [[2, -3.2, -25], [4.6, -1.1, -6], [4.6, 1.1, 6], [2, 3.2, 25]].map(([x, y, a]) =>
-        `<ellipse cx="${x}" cy="${y}" rx="1.8" ry="1.15" transform="rotate(${a} ${x} ${y})"/>` +
-        `<ellipse cx="${x + 2.6 * Math.cos(a * Math.PI / 180)}" cy="${y + 2.6 * Math.sin(a * Math.PI / 180)}" rx=".9" ry=".45" transform="rotate(${a} ${x + 2.6 * Math.cos(a * Math.PI / 180)} ${y + 2.6 * Math.sin(a * Math.PI / 180)})"/>`).join(''),
-    // 羚羊：偶蹄，兩片前尖後圓的蹄
-    hoof: () => '<path d="M-4.2 -.6 C-4.6 -3.6 -1 -4.4 1.6 -3.2 C3.4 -2.4 4.6 -1.4 5 -.6 Z"/>' +
-      '<path d="M-4.2 .6 C-4.6 3.6 -1 4.4 1.6 3.2 C3.4 2.4 4.6 1.4 5 .6 Z"/>',
-    // 烏龜：小小的足印加四道爪痕
-    turtle: () => '<ellipse cx="-1.5" cy="0" rx="2.2" ry="1.9"/>' +
-      [-48, -16, 16, 48].map((a) => {
-        const c = Math.cos(a * Math.PI / 180), s = Math.sin(a * Math.PI / 180);
-        return `<line x1="${1 + 1.8 * c}" y1="${2.2 * s}" x2="${1 + 4.2 * c}" y2="${4.6 * s}" stroke-width="1.1" stroke-linecap="round"/>`;
-      }).join(''),
-    // 鞋印：前掌＋鞋跟，中間有紋路
-    // 前掌（大拇趾那側較寬）與鞋跟分開，中間留一道空隙
-    shoe: () => '<path d="M-1.8 -1.9 C.5 -2.6 3.2 -3.4 5.4 -3.1 C7.4 -2.8 8.2 -1 7.8 .6 C7.4 2.2 5.6 2.8 3.6 2.6 C1.6 2.4 0 2 -1.8 1.7 Z"/>' +
-      '<path d="M-2.8 -1.8 L-2.8 1.6 C-3.8 2.1 -5.6 2.2 -6.6 1.4 C-7.4 .7 -7.4 -.9 -6.6 -1.6 C-5.6 -2.4 -3.8 -2.3 -2.8 -1.8 Z"/>'
+  const FP_NAME = { cat: '貓科腳印', dog: '狗狗腳印', wolf: '犬科腳印', hoof: '蹄印', turtle: '烏龜爪印', slime: '蝸牛滑液痕', rabbit: '兔子腳印', penguin: '企鵝蹼印', drunk: '醉步鞋印', shoe: '鞋印' };
+  /* 地圖腳印：直接沿用角色卡的造型（FP_CARD），縮小、腳尖轉向行進方向（+x），左右腳成一對
+     color＝腳印顏色（淺色模式黑、深色模式白），edge＝挖空的反光線顏色 */
+  // 步態（左腳在上＝行進方向的左側）[x, y, 腳尖偏轉角度]
+  //   企鵝：外八、左右分得很開，一搖一擺；醉漢：左右腳交叉（左腳踩到右邊、右腳踩到左邊）、腳尖往內歪
+  const GAIT = { penguin: [[9, 5, -28], [27, 21, 28]], drunk: [[8, 19, -22], [27, 6.5, 30]] };
+  const FP_SCALE = { rabbit: .27, penguin: .27, turtle: .23, drunk: .25, shoe: .24 };
+  function fpSvg(kind, color, edge, w, h) {
+    const head = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 36 26">`;
+    // 蝸牛沒有腳：圖例用一小段滑液痕（地圖上是整條波浪線，見 app.js）
+    if (kind === 'slime') return head +
+      `<path d="M3 16 C9 8 14 20 20 13 C25 8 29 10 33 9" fill="none" stroke="${color}" stroke-opacity=".6" stroke-width="5" stroke-linecap="round"/>` +
+      `<path d="M8 12.5 C10 10.5 12 11.5 13.5 13" fill="none" stroke="${edge}" stroke-opacity=".85" stroke-width="1.3" stroke-linecap="round"/></svg>`;
+    const shape = FP_CARD[kind === 'drunk' ? 'shoe' : kind](color, edge);
+    const s = FP_SCALE[kind] || .24;
+    const [L, R] = GAIT[kind] || [[9, 7.5, 0], [27, 18.5, 0]];
+    // 卡片造型腳尖朝上：轉 90° 讓腳尖朝 +x；右腳左右鏡像
+    const one = ([x, y, r], mirror) => `<g transform="translate(${x} ${y}) rotate(${90 + r}) scale(${mirror ? -s : s} ${s}) translate(-36 -36)">${shape}</g>`;
+    return head + `<g fill="${color}" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">` +
+      one(L, false) + one(R, true) + '</g></svg>';
+  }
+  /* 角色卡用的單一腳印：仿 OpenMoji 造型（72×72、圓角收邊），腳尖朝上
+     單色：ink＝腳印顏色（淺色模式黑、深色模式白），cut＝挖空的反光線用卡片底色 */
+  const FP_CARD = {
+    dog: (ink) => [[20, 34, -28], [30, 24, -9], [42, 24, 9], [52, 34, 28]].map(([x, y, a]) =>
+        `<path d="M${x - 2.4} ${y - 5} L${x} ${y - 11.5} L${x + 2.4} ${y - 5} Z" transform="rotate(${a} ${x} ${y})"/>` +
+        `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="6.8" transform="rotate(${a} ${x} ${y})"/>`).join('') +
+      '<path d="M36 61 C26 61 21 55 22.5 48 C24 41 30 37.5 36 37.5 C42 37.5 48 41 49.5 48 C51 55 46 61 36 61 Z"/>',
+    cat: () => [[20.5, 35], [30, 25], [42, 25], [51.5, 35]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="5.6"/>`).join('') +
+      '<path d="M23.5 50 C23.5 41.5 30 38.5 36 38.5 C42 38.5 48.5 41.5 48.5 50 C48.5 55.5 45 59 41.5 57.8 C39.5 57.2 38 59 36 59 C34 59 32.5 57.2 30.5 57.8 C27 59 23.5 55.5 23.5 50 Z"/>',
+    // 烏龜：寬扁的腳掌，前緣四根短爪
+    turtle: () => [-38, -13, 13, 38].map((a) => `<path d="M33.8 38 L36 25 L38.2 38 Z" transform="rotate(${a} 36 50)"/>`).join('') +
+      '<ellipse cx="36" cy="49" rx="15" ry="11.5"/>',
+    // 馬／斑馬：U 形蹄＋三角形蹄叉
+    hoof: () => '<path d="M20.5 59 C15 40 18.5 12 36 11 C53.5 12 57 40 51.5 59 L43.5 59 C45.5 42 44.5 21.5 36 21.5 C27.5 21.5 26.5 42 28.5 59 Z"/>' +
+      '<path d="M36 29 L29.5 51 C33 49 39 49 42.5 51 Z"/>',
+    // 蝸牛：一條寬而平緩的滑液痕，挖兩道反光，旁邊兩顆小水珠
+    slime: (ink, cut) => {
+      const d = 'M36 62 C27 52 45 44 36 35 C28 27 44 20 36 11';
+      return `<path d="${d}" fill="none" stroke="${ink}" stroke-width="16"/>` +
+        `<path d="M32.5 52 C31.5 49 33 46.5 35.5 44" fill="none" stroke="${cut}" stroke-width="2.6"/>` +
+        `<path d="M33 27 C32.5 24 33.5 21 36 18.5" fill="none" stroke="${cut}" stroke-width="2.6"/>` +
+        '<circle cx="54" cy="58" r="3.6"/><circle cx="19" cy="22" r="2.6"/>';
+    },
+    // 兔子：長形後腳掌＋前緣四顆小趾
+    // 兔子：長形後腳掌，上方四顆小趾和腳掌分開
+    rabbit: () => [[24.5, 18], [31.5, 12.5], [40.5, 12.5], [47.5, 18]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="3.6" ry="4.6"/>`).join('') +
+      '<path d="M36 25 C44.5 25 47 33 46.5 42 C46 54 42.5 64 36 64 C29.5 64 26 54 25.5 42 C25 33 27.5 25 36 25 Z"/>',
+    // 企鵝：三趾蹼足，趾尖有短爪
+    penguin: () => '<path d="M36 58 L19 22 Q29 31 36 13 Q43 31 53 22 Z"/>' +
+      '<path d="M19 22 L16.5 16.5 M36 13 L36 7 M53 22 L55.5 16.5" fill="none" stroke-width="3.2"/>' +
+      '<ellipse cx="36" cy="55" rx="6" ry="5"/>',
+    shoe: () => '<path d="M36 8 C45 8 49 16 48.5 25 C48 33 44 39 36 39 C28 39 24 33 23.5 25 C23 16 27 8 36 8 Z"/>' +
+      '<ellipse cx="36" cy="54" rx="9" ry="9.5"/>'
   };
-  // four＝true：卡片用，動物畫四隻腳（左前、右前、左後、右後交錯），鞋印維持兩隻腳
-  function fpSvg(kind, color, edge, w, h, four, up) {
-    const foot = FOOT[kind]();
-    const big = kind === 'wolf' ? 1.1 : kind === 'turtle' ? 0.85 : kind === 'shoe' && four ? 1.3 : 1;
-    const pair = (x, y, flip) => `<g transform="translate(${x} ${y}) scale(${big} ${flip ? -big : big})">${foot}</g>`;
-    const style = kind === 'turtle' ? `fill="${color}" stroke="${color}"` : `fill="${color}" stroke="${edge}" stroke-width=".9"`;
-    const feet = !four ? pair(9, 7.5, false) + pair(27, 18.5, true)
-      // 卡片：2×2 方陣（前腳一排、後腳一排，左右腳並排不交錯）；鞋印為左右並排一對
-      : kind === 'shoe' ? pair(20, 7, false) + pair(20, 19, true)
-      : pair(11, 7, false) + pair(11, 19, true) + pair(29, 7, false) + pair(29, 19, true);
-    const L = four ? 40 : 36;
-    // up＝true：直向，腳印往上走（整組轉 -90°）
-    return up
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 26 ${L}"><g transform="translate(0 ${L}) rotate(-90)" ${style}>` + feet + '</g></svg>'
-      : `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${L} 26"><g ${style}>` + feet + '</g></svg>';
+  // 回傳整個 <svg>
+  function fpCard(avatarId, size, ink, cut) {
+    const kind = fpKind({ avatar: avatarId }) === 'drunk' ? 'shoe' : fpKind({ avatar: avatarId });
+    // 兔子、企鵝的腳印本身較細長，放大一點才跟其他角色一樣醒目
+    const fit = kind === 'rabbit' || kind === 'penguin' ? 'translate(0 0) scale(1)' : 'translate(6 6) scale(.8333)';
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 72 72">` +
+      `<g transform="${fit}" fill="${ink}" stroke="${ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">` +
+      FP_CARD[kind](ink, cut) + '</g></svg>';
   }
 
   /* ───── 頭像：自拍用上傳的圖，其他用內建 SVG ───── */
@@ -244,6 +263,6 @@
 
   window.RT = {
     C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, parseGPX, loadCourses, loadCourseGeo, courseLabel,
-    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, fpKind, fpSvg, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
+    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();

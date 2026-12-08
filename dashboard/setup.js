@@ -7,7 +7,10 @@
   const $ = (id) => document.getElementById(id);
   const root = $('root'), sheetHost = $('sheetHost');
   const LS = 'rt_me_v1';
-  const AV_IDS = ['turtle', 'corgi', 'wolf', 'antelope', 'cheetah', 'selfie'];
+  // 自拍先隱藏（功能確認正常後再當彩蛋開放）：把 SELFIE_ON 改成 true 即可
+  const SELFIE_ON = false;
+  // 順序：帥又快的在前，狗派之後接貓派；最後兩個是搞笑彩蛋（蝸牛、醉漢），一樣顯示，滑到最後才看到
+  const AV_IDS = ['cheetah', 'tiger', 'horse', 'antelope', 'corgi', 'cat', 'rabbit', 'penguin', 'turtle', 'snail', 'drunk'].concat(SELFIE_ON ? ['selfie'] : []);
   const PLAY_URL = 'https://play.google.com/store/apps/details?id=org.owntracks.android';
 
   const S = {
@@ -82,8 +85,11 @@
   <section class="pick-hero">
     <h1>選擇你的跑步夥伴</h1>
     <p>左右滑動選角，開跑後會帶著牠的腳印出現在地圖上</p>
-    <div class="av-rail" id="avPick" role="listbox" aria-label="頭像"></div>
-    <div class="av-dots" id="avDots" aria-hidden="true"></div>
+    <div class="av-wrap">
+      <div class="av-rail" id="avPick" role="listbox" aria-label="頭像"></div>
+      <button type="button" class="av-nav prev" id="avPrev" aria-label="上一個角色"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5 L8 12 L15 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="button" class="av-nav next" id="avNext" aria-label="下一個角色"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M9 5 L16 12 L9 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    </div>
   </section>
   <main>
     <section class="card form">
@@ -99,6 +105,7 @@
     </section>
     <div id="formBottom" style="display:grid;gap:12px"></div>
     <p class="terms">你的位置只會分享給拿到觀看連結的人<br>賽後可隨時停止分享，資料在分享結束 3 天後刪除</p>
+    <p class="credit">角色圖示：<a href="https://openmoji.org/" target="_blank" rel="noopener">OpenMoji</a>（<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>）</p>
   </main>`;
     renderAvatars();
     renderCourseSum();
@@ -117,41 +124,59 @@
         return;
       }
       const b = e.target.closest('[data-av]');
-      if (b && b.dataset.av !== f.avatar) b.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      if (b && b.dataset.av !== f.avatar) centerCard(b, true);
     });
     // 中間那張就是選到的角色
     rail.addEventListener('scroll', syncAvatar, { passive: true });
-    $('avDots').addEventListener('click', (e) => {
-      const d = e.target.closest('[data-i]');
-      if (d) rail.children[+d.dataset.i].scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    });
+    // 左右箭頭：切到上一個／下一個角色
+    // 點箭頭立刻改選取（不等捲動事件），連點時才會一張一張往下走
+    const step = (d) => {
+      const c = rail.children[AV_IDS.indexOf(S.form.avatar) + d];
+      if (!c) return;
+      S.form.avatar = c.dataset.av;
+      markAvatar(); formChanged();
+      centerCard(c, true);
+    };
+    $('avPrev').addEventListener('click', () => step(-1));
+    $('avNext').addEventListener('click', () => step(1));
     requestAnimationFrame(() => centerAvatar(false));
   }
   const avCard = (id, f) => {
     const selfie = id === 'selfie';
     const pic = selfie && f.avatarImg ? avatarTag({ avatar: 'selfie', avatarImg: f.avatarImg }, 104) : avatarSvg(id, 104);
     const kind = RT.fpKind({ avatar: id });
-    const fp = '<img alt="" width="52" height="80" src="data:image/svg+xml;charset=utf-8,' +
-      encodeURIComponent(RT.fpSvg(kind, cssVar('--series-1'), cssVar('--surface-1'), 52, 80, true, true)) + '">';
+    // 卡片只放一個腳印：單色，淺色模式黑、深色模式白；反光線挖成卡片底色
+    const ink = DARK.matches ? '#fff' : '#000';
+    const fp = '<img alt="" width="56" height="56" src="data:image/svg+xml;charset=utf-8,' +
+      encodeURIComponent(RT.fpCard(id, 56, ink, cssVar('--surface-1'))) + '">';
     const shoot = selfie ? '<button type="button" class="av-shoot" data-shoot>' + (f.avatarImg ? '重拍' : '📷 拍照或選照片') + '</button>' : '';
     return '<div class="av-card" role="option" data-av="' + id + '" aria-selected="false">' + pic +
       '<b>' + AVATARS[id].name + '</b><span class="av-fp" title="' + RT.FP_NAME[kind] + '">' + fp + '</span>' + shoot + '</div>';
   };
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  // 系統切換淺色／深色時，重畫角色卡讓腳印換色
+  const DARK = matchMedia('(prefers-color-scheme: dark)');
+  DARK.addEventListener('change', () => { if ($('avPick')) { renderAvatars(); centerAvatar(false); } });
   function renderAvatars() {
     const f = S.form;
     $('avPick').innerHTML = AV_IDS.map((id) => avCard(id, f)).join('');
-    $('avDots').innerHTML = AV_IDS.map((_, i) => '<i data-i="' + i + '"></i>').join('');
     markAvatar();
   }
   function markAvatar() {
     const f = S.form, i = AV_IDS.indexOf(f.avatar);
     [...$('avPick').children].forEach((c) => { const on = c.dataset.av === f.avatar; c.classList.toggle('sel', on); c.setAttribute('aria-selected', String(on)); });
-    [...$('avDots').children].forEach((d, k) => d.classList.toggle('on', k === i));
+    // 到頭／到底時隱藏該側箭頭
+    $('avPrev').hidden = i <= 0;
+    $('avNext').hidden = i >= AV_IDS.length - 1;
   }
   function centerAvatar(smooth) {
     const el = $('avPick') && $('avPick').querySelector('[data-av="' + S.form.avatar + '"]');
-    if (el) el.scrollIntoView({ behavior: smooth ? 'smooth' : 'instant', inline: 'center', block: 'nearest' });
+    if (el) centerCard(el, smooth);
+  }
+  // 把某張卡片捲到卡片列中間；只捲卡片列，不動整頁
+  function centerCard(c, smooth) {
+    const rail = $('avPick');
+    rail.scrollTo({ left: c.offsetLeft - (rail.clientWidth - c.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'instant' });
   }
   function syncAvatar() {
     const rail = $('avPick');
@@ -525,7 +550,8 @@
     const me = S.me || {}, r = S.runner;
     S.form = {
       name: me.name || '', birthday: me.birthday || '',
-      avatar: me.avatar || (r && r.avatar) || 'turtle', avatarImg: me.avatarImg || '',
+      // 存過的角色若已不在名單（舊版的狼、隱藏中的自拍），改選第一個角色
+      avatar: [me.avatar, r && r.avatar].find((a) => AV_IDS.includes(a)) || AV_IDS[0], avatarImg: me.avatarImg || '',
       courseId: me.courseId != null ? me.courseId : (r && r.course ? r.course.id : '')
     };
   }
