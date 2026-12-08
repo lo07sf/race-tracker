@@ -106,7 +106,7 @@
           <div class="zoom-row"><span>縮放</span><input type="range" id="sfZoom" min="0" max="100" value="50" aria-label="縮放"></div>
           <p style="text-align:center" id="sfMsg">正在找你的臉並去背…</p>
           <div class="row btns"><button class="btn" type="button" id="sfRetake">重拍</button><button class="btn primary" type="button" id="sfUse" disabled>使用這張</button></div>
-          <p class="opt-note" style="text-align:center">🔒 照片只在你的手機上處理，只會上傳 128×128 的小頭像，<br>分享結束 3 天後連同位置紀錄一起刪除。</p>
+          <p class="opt-note" style="text-align:center">${ICON('lock')}照片只在你的手機上處理，只會上傳 128×128 的小頭像，<br>分享結束 3 天後連同位置紀錄一起刪除。</p>
         </div></div>`;
         const bg = host.firstChild, cv = host.querySelector('#sfCv'), ctx = cv.getContext('2d');
         const zoomEl = host.querySelector('#sfZoom'), msg = host.querySelector('#sfMsg'), useBtn = host.querySelector('#sfUse');

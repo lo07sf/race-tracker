@@ -16,7 +16,9 @@
 
   const $ = (id) => document.getElementById(id);
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const dark = window.Scheme.isDark();
+  // 手動切換深淺模式：底圖在建立時就決定了，重新載入最單純
+  document.addEventListener('schemechange', () => location.reload());
 
   const state = {
     runner: null, info: null, course: null, courseId: null,
@@ -194,13 +196,28 @@
         if (l.type === 'symbol' && map.getLayoutProperty(l.id, 'text-field')) map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:zh-Hant'], ['get', 'name']]);
       }
       const blue = css('--series-1');
-      ['course', 'done', 'done-wave', 'start'].forEach((s) => map.addSource(s, { type: 'geojson', data: EMPTY }));
+      ['course', 'done', 'done-wave', 'start', 'km'].forEach((s) => map.addSource(s, { type: 'geojson', data: EMPTY }));
       map.on('zoomend', updateSlimeWave);
       const lay = { 'line-cap': 'round', 'line-join': 'round' };
       map.addLayer({ id: 'course', type: 'line', source: 'course', layout: lay, paint: { 'line-color': blue, 'line-opacity': dark ? 0.4 : 0.35, 'line-width': 6 } });
       // 已跑：底下一條淡淡的細線（縮小時仍看得出連續），上面疊腳印（ensureFootprint）
       map.addLayer({ id: 'done', type: 'line', source: 'done', layout: lay, paint: { 'line-color': blue, 'line-opacity': 0.45, 'line-width': 2 } });
       map.addLayer({ id: 'start', type: 'circle', source: 'start', paint: { 'circle-radius': 6, 'circle-color': css('--good'), 'circle-stroke-width': 2, 'circle-stroke-color': css('--surface-1') } });
+      // 每公里標記：OpenMoji 風格徽章——主色實心圓＋粗黑框＋右下硬陰影＋粗黑數字（跟按鈕、終點旗一致）
+      // 字型只能用底圖本身提供的字型（才載得到），挑非斜體、優先粗體
+      const fonts = map.getStyle().layers.map((l) => l.layout && l.layout['text-font']).filter((f) => Array.isArray(f) && !/italic/i.test(f.join()));
+      const baseFont = fonts.find((f) => /bold/i.test(f.join())) || fonts.find((f) => /regular/i.test(f.join())) || fonts[0];
+      const kmR = ['interpolate', ['linear'], ['zoom'], 11, 7, 14, 10, 17, 12];
+      map.addLayer({ id: 'km-shadow', type: 'circle', source: 'km', paint: {
+        'circle-radius': kmR, 'circle-color': '#000', 'circle-stroke-width': 2, 'circle-stroke-color': '#000',
+        'circle-translate': [2, 2] } });
+      map.addLayer({ id: 'km-dot', type: 'circle', source: 'km', paint: {
+        'circle-radius': kmR, 'circle-color': css('--om-1') || '#fcea2b',
+        'circle-stroke-width': 2, 'circle-stroke-color': css('--line') || '#000' } }); // 深色模式框線用白色，跟按鈕一致
+      map.addLayer({ id: 'km-label', type: 'symbol', source: 'km', layout: {
+        'text-field': ['get', 'k'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 9, 14, 12, 17, 14],
+        'text-allow-overlap': true, 'text-ignore-placement': true, ...(baseFont ? { 'text-font': baseFont } : {}) },
+        paint: { 'text-color': '#000' } });
       mapReady = true;
       renderMap();
       map.once('idle', () => { document.body.dataset.ready = '1'; });
@@ -213,7 +230,7 @@
     state.follow = on;
     const b = $('followBtn');
     b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
-    b.textContent = on ? '跟隨中' : '跟隨跑者';
+    b.innerHTML = ICON('locate-fixed') + (on ? '跟隨中' : '跟隨跑者');
   }
   function boundsOf(coords) {
     if (!coords.length) return null;
@@ -242,6 +259,26 @@
     else map.easeTo({ center: p, duration: 800 });
   }
 
+  /* 已跑過的每一公里位置：比賽取賽道上的點（跟已跑路線對齊），自由跑沿 GPS 軌跡內插 */
+  function kmMarks(course, pts) {
+    if (!pts || pts.length < 2) return EMPTY;
+    const lastD = pts[pts.length - 1].d, feats = [];
+    const add = (k, lon, lat) => feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { k: String(k) } });
+    if (course) {
+      for (let k = 1; k * 1000 <= lastD && k * 1000 <= course.total; k++) { const p = courseAt(course, k * 1000); add(k, p.lon, p.lat); }
+    } else {
+      let k = 1;
+      for (let i = 1; i < pts.length && k * 1000 <= lastD; i++) {
+        const a = pts[i - 1], b = pts[i];
+        while (k * 1000 <= b.d && k * 1000 > a.d) {
+          const t = (k * 1000 - a.d) / (b.d - a.d);
+          add(k, a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t); k++;
+        }
+      }
+    }
+    return { type: 'FeatureCollection', features: feats };
+  }
+
   function renderMap() {
     if (!mapReady || !state.runner) return;
     const r = state.runner, c = state.course, d = state.d || {};
@@ -258,6 +295,7 @@
     }
     map.getSource('done').setData(done);
     state.doneLine = done;
+    map.getSource('km').setData(kmMarks(race ? c : null, d.pts));
     updateSlimeWave();
     const startPt = race ? [c.pts[0].lon, c.pts[0].lat] : (d.pts && d.pts.length ? [d.pts[0].lon, d.pts[0].lat] : null);
     const showStart = startPt && (r.state === 'waiting' || r.mode === 'free');
@@ -269,7 +307,7 @@
     if (finishMk && !finished) { finishMk.remove(); finishMk = null; }
     if (pos && finished) {
       if (!finishMk) {
-        const el = document.createElement('div'); el.className = 'finish-pin'; el.textContent = '🏁';
+        const el = document.createElement('div'); el.className = 'finish-pin'; el.innerHTML = ICON('flag');
         finishMk = new maplibregl.Marker({ element: el, anchor: 'bottom-left' }).setLngLat(pos).addTo(map);
       } else finishMk.setLngLat(pos);
     } else if (pos && r.state !== 'cancelled' && r.state !== 'ready') {
@@ -370,7 +408,6 @@
   /* ───────── 畫面 ───────── */
   const tile = (id, label, hint) => '<div class="tile"><div class="label">' + label + '</div><div class="val" id="t_' + id + '">–</div><div class="hint" id="h_' + id + '">' + hint + '</div></div>';
   const TILESETS = {
-    wait: () => tile('dist', '已跑距離', 'km') + tile('avg', '平均配速', '/km') + tile('batt', '手機電量', '%'),
     race: () => tile('cur', '目前配速', '近 1 分鐘') + tile('avg', '平均配速', '/km') + tile('ele', '高度', '公尺') + tile('eta', '預估完賽', '依平均配速推算') + tile('spd', '速度', 'km/h') + tile('batt', '手機電量', '%'),
     free: () => tile('cur', '目前配速', '近 1 分鐘') + tile('avg', '平均配速', '只算移動時間') + tile('ele', '高度', '公尺') + tile('mov', '移動時間', '') + tile('spd', '速度', 'km/h') + tile('batt', '手機電量', '%'),
     doneRace: () => tile('avg', '平均配速', '/km') + tile('fast', '最快一公里', '') + tile('gain', '累積爬升', '公尺'),
@@ -386,7 +423,7 @@
     if (r.state === 'finished') return !r.startedAt ? 'endedEarly' : r.mode === 'free' ? 'doneFree' : 'doneRace';
     return r.mode === 'free' ? 'free' : 'race';
   }
-  function showMsg(icon, html) { $('msgIcon').textContent = icon; $('msgText').innerHTML = html; $('msgCard').hidden = false; }
+  function showMsg(icon, html) { $('msgIcon').innerHTML = ICON(icon); $('msgText').innerHTML = html; $('msgCard').hidden = false; }
 
   function applyKind(kind) {
     if (state.kind === kind) return;
@@ -396,22 +433,23 @@
     $('waitCard').hidden = kind !== 'wait';
     const hero = ['race', 'free', 'doneRace', 'doneFree'].includes(kind);
     $('heroCard').hidden = !hero;
-    $('tiles').hidden = !(hero || kind === 'wait');
+    $('tiles').hidden = !hero; // 等待起跑時沒有數據可看，只留上方的倒數卡
     if (TILESETS[kind]) $('tiles').innerHTML = TILESETS[kind]();
     ['eleCard', 'paceCard', 'splitsCard'].forEach((id) => { $(id).hidden = !hero; });
     $('doneHead').hidden = !(kind === 'doneRace' || kind === 'doneFree');
     $('progressBox').hidden = !(kind === 'race' || kind === 'doneRace');
     $('distLabel').textContent = kind.startsWith('done') ? (kind === 'doneRace' ? '完賽距離' : '總距離') : '已跑距離';
     $('timeLabel').textContent = kind === 'doneRace' ? '完賽時間' : kind === 'doneFree' ? '總時間' : '經過時間';
-    if (kind === 'ready') showMsg('⏳', '<b>' + name + ' 還沒開始分享</b><p>跑者設定好 OwnTracks 並按下「開始」後，這裡會自動顯示即時位置，不用重新整理。</p>');
-    if (kind === 'cancelled') showMsg('🚫', '<b>' + name + ' 已取消這次分享</b><p>不會再記錄位置。如果他重新設定，會給你新的連結。</p>');
-    if (kind === 'endedEarly') showMsg('🛑', '<b>' + name + ' 的分享已結束</b><p>還沒跨過起跑線就停止了分享。</p>');
+    if (kind === 'ready') showMsg('hourglass', '<b>' + name + ' 還沒開始分享</b><p>跑者設定好 OwnTracks 並按下「開始」後，這裡會自動顯示即時位置，不用重新整理。</p>');
+    if (kind === 'cancelled') showMsg('ban', '<b>' + name + ' 已取消這次分享</b><p>不會再記錄位置。如果他重新設定，會給你新的連結。</p>');
+    if (kind === 'endedEarly') showMsg('octagon-x', '<b>' + name + ' 的分享已結束</b><p>還沒跨過起跑線就停止了分享。</p>');
     renderLegend();
   }
   function renderLegend() {
     const r = state.runner;
     const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap</span>';
-    const fp = '<img class="fp-i" alt="" src="' + fpUrl(fpKind(r), 26, 19) + '">';
+    // 跟設定頁選角卡一樣：只放一個該角色的腳印
+    const fp = '<img class="fp-i" alt="" src="data:image/svg+xml;charset=utf-8,' + encodeURIComponent(RT.fpCard(r && r.avatar, 28, INK, getComputedStyle(document.body).backgroundColor)) + '">';
     $('legend').innerHTML = r && r.mode === 'race'
       ? '<span>' + fp + '已跑</span><span><i style="background:var(--series-1);opacity:.35"></i>剩餘賽道</span>' + attr
       : '<span>' + fp + '軌跡</span><span><i class="dot-i" style="background:var(--good)"></i>出發點</span>' + attr;
@@ -421,9 +459,10 @@
     const r = state.runner;
     if (!r) return;
     $('hdrAv').innerHTML = avatarTag(r, 40);
-    $('title').textContent = r.name + ' 的即時位置';
+    $('title').textContent = r.name; // 「的即時位置」不放：手機寬度有限，名字要完整顯示（分頁標題仍有）
     document.title = r.name + ' · 即時位置';
-    $('sub').textContent = r.mode === 'race' ? (state.info ? courseLabel(state.info) : (r.course && r.course.label) || '比賽') : '自由跑・' + (r.state === 'finished' ? '已結束' : '練習中');
+    const shortCourse = (c) => c.event.replace(/^\d{4}\s*/, '').replace('臺北公益馬拉松', '馬拉松') + ' ' + ((c.distance.match(/\d+(\.\d+)?K/) || [c.distance])[0]);
+    $('sub').textContent = r.mode === 'race' ? (state.info ? shortCourse(state.info) : ((r.course && r.course.label) || '比賽').replace(/^\d{4}\s*/, '')) : '自由跑';
   }
 
   function render() {
@@ -433,8 +472,10 @@
     const kind = kindOf(r);
     applyKind(kind);
     if (kind === 'wait') {
-      setT('dist', '–'); setT('avg', '–');
-      setT('batt', d && d.batt != null ? Math.round(d.batt) : '–', d && d.batt != null && d.batt < 20 ? '% · 電量偏低' : '%');
+      // 起跑前唯一有用的數字是電量：放在倒數卡底下一行（還沒收到定位就不顯示）
+      const b = d && d.batt != null ? Math.round(d.batt) : null;
+      $('waitBatt').hidden = b == null;
+      if (b != null) $('waitBatt').textContent = '跑者手機電量 ' + b + '%' + (b < 20 ? '（偏低）' : '');
     }
     if (d && d.pts && d.pts.length) {
       const L = d.last;
@@ -460,7 +501,9 @@
     }
     if (kind === 'doneRace' || kind === 'doneFree') {
       const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 2 小時沒有新位置，自動結束' }[r.reason] || '';
-      $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + ' 的分享已結束' : r.name + ' 完賽了！') : r.name + ' 跑完了！';
+      $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
+      const km = (kind === 'doneRace' && c ? c.total : d && d.last ? d.last.d : 0) / 1000;
+      $('doneBadge').innerHTML = RT.finishBadge(r, 68, r.reason === 'timeout' || !km ? '' : km.toFixed(kind === 'doneRace' || km >= 10 ? 0 : 1) + 'K');
       $('doneSub').textContent = fmtClock(r.startedAt) + (kind === 'doneRace' ? ' 跨過起跑線' : ' 出發') + '・' + fmtClock(r.finishedAt) + ' ' + (r.reason === 'auto' ? '抵達終點' : '結束') + (r.reason === 'timeout' ? '（' + why + '）' : '');
     }
     renderSplits();
@@ -581,7 +624,7 @@
       state.err = e.message || String(e);
       if (state.fatal === 'not_found') {
         state.runner = null;
-        $('msgCard').hidden = false; $('msgIcon').textContent = '🔍';
+        $('msgCard').hidden = false; $('msgIcon').innerHTML = ICON('search');
         $('msgText').innerHTML = '<b>找不到這個分享</b><p>連結可能打錯，或分享已結束超過 3 天、資料已刪除。</p>';
         ['waitCard', 'heroCard', 'tiles', 'eleCard', 'paceCard', 'splitsCard'].forEach((id) => { $(id).hidden = true; });
         $('updated').textContent = '';

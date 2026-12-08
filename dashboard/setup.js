@@ -78,28 +78,31 @@
       const key = c.event + '・' + c.date.slice(5).replace('-', '/').replace(/^0/, '');
       (groups[key] = groups[key] || []).push(c);
     });
+    // 選單文字＝賽事簡稱＋里程（例：臺北馬拉松 42K、渣打馬拉松 21K），選好收起來也不會被截斷
+    const courseShort = (c) => c.event.replace(/^\d{4}\s*/, '').replace('臺北公益馬拉松', '馬拉松') + ' ' + ((c.distance.match(/\d+(\.\d+)?K/) || [c.distance])[0]);
     const opts = '<option value="">不使用賽道（自由跑）</option>' + Object.keys(groups).map((g) =>
-      '<optgroup label="' + esc(g) + '">' + groups[g].map((c) => '<option value="' + c.id + '"' + (c.id === f.courseId ? ' selected' : '') + '>' + esc(c.distance) + '（' + esc(c.start) + ' → ' + esc(c.finish) + '）</option>').join('') + '</optgroup>').join('');
+      '<optgroup label="' + esc(g) + '">' + groups[g].map((c) => '<option value="' + c.id + '"' + (c.id === f.courseId ? ' selected' : '') + '>' + esc(courseShort(c)) + '</option>').join('') + '</optgroup>').join('');
 
     const last = S.me && S.me.id && S.me.ended
       ? '<div class="last-share"><span>上次的分享已結束</span><button type="button" class="linkbtn" data-act="last">查看上次 ›</button></div>' : '';
     root.innerHTML = `${last}
   <section class="pick-hero">
+    <button type="button" class="scheme-btn" data-scheme-toggle aria-label="切換深淺模式" title="切換深淺模式">${ICON('moon')}${ICON('sun')}</button>
     <h1>選擇你的跑步夥伴</h1>
     <p>左右滑動選角，開跑後會帶著牠的腳印出現在地圖上</p>
     <div class="av-wrap">
       <div class="av-rail" id="avPick" role="listbox" aria-label="頭像"></div>
-      <button type="button" class="av-nav prev" id="avPrev" aria-label="上一個角色"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5 L8 12 L15 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <button type="button" class="av-nav next" id="avNext" aria-label="下一個角色"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M9 5 L16 12 L9 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="button" class="av-nav prev" id="avPrev" aria-label="上一個角色">${ICON('chevron-left')}</button>
+      <button type="button" class="av-nav next" id="avNext" aria-label="下一個角色">${ICON('chevron-right')}</button>
     </div>
   </section>
   <main>
     <section class="card form">
-      <label for="f_name">名字 <span class="req">*</span></label>
+      <label for="f_name">名字 <span class="req">*</span><span class="req-msg" id="f_nameReq" hidden>必填欄位</span></label>
       <input type="text" id="f_name" maxlength="20" autocomplete="nickname" placeholder="朋友會看到的名字" value="${esc(f.name)}">
-      <label for="f_bd">生日 <span class="req">*</span></label>
+      <label for="f_bd">生日 <span class="req">*</span><span class="req-msg" id="f_bdReq" hidden>必填欄位</span></label>
       <input type="date" id="f_bd" min="1900-01-01" max="${today()}" value="${esc(f.birthday)}" class="${f.birthday ? '' : 'empty'}">
-      <div class="hint-line">點一下從日曆選擇。名字＋生日只用來辨識哪筆即時數據是你的（不會儲存生日）；換手機時輸入同樣的名字＋生日即可接續</div>
+      <div class="hint-line">只用來辨識是你，不會儲存；換手機填一樣的即可接續</div>
       <label for="f_course">賽道</label>
       <select id="f_course">${opts}</select>
       <div id="courseSum"></div>
@@ -151,14 +154,14 @@
     const ink = DARK.matches ? '#fff' : '#000';
     const fp = '<img alt="" width="56" height="56" src="data:image/svg+xml;charset=utf-8,' +
       encodeURIComponent(RT.fpCard(id, 56, ink, cssVar('--surface-1'))) + '">';
-    const shoot = selfie ? '<button type="button" class="av-shoot" data-shoot>' + (f.avatarImg ? '重拍' : '📷 拍照或選照片') + '</button>' : '';
+    const shoot = selfie ? '<button type="button" class="av-shoot" data-shoot>' + (f.avatarImg ? '重拍' : ICON('camera') + '拍照或選照片') + '</button>' : '';
     return '<div class="av-card" role="option" data-av="' + id + '" aria-selected="false">' + pic +
       '<b>' + AVATARS[id].name + '</b><span class="av-fp" title="' + RT.FP_NAME[kind] + '">' + fp + '</span>' + shoot + '</div>';
   };
   const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // 系統切換淺色／深色時，重畫角色卡讓腳印換色
-  const DARK = matchMedia('(prefers-color-scheme: dark)');
-  DARK.addEventListener('change', () => { if ($('avPick')) { renderAvatars(); centerAvatar(false); } });
+  const DARK = { get matches() { return window.Scheme.isDark(); } };
+  document.addEventListener('schemechange', () => { if ($('avPick')) { renderAvatars(); centerAvatar(false); } });
   function renderAvatars() {
     const f = S.form;
     $('avPick').innerHTML = AV_IDS.map((id) => avCard(id, f)).join('');
@@ -200,13 +203,25 @@
   function formChanged() {
     $('formErr').hidden = true;
     if (S.registered) { S.registered = false; stopPoll(); renderFormBottom(); }
-    const b = $('continueBtn'); if (b) b.disabled = !formValid();
+    markRequired(false);
+  }
+  // 必填欄位：按「繼續」時才提醒（紅字＋紅框，捲到第一個沒填的）；填好後提醒自動消失
+  function markRequired(show) {
+    const miss = { f_name: !S.form.name.trim(), f_bd: !/^\d{4}-\d{2}-\d{2}$/.test(S.form.birthday) };
+    let first = null;
+    for (const id of Object.keys(miss)) {
+      const msg = $(id + 'Req'), inp = $(id);
+      if (!msg || !inp) continue;
+      if (!miss[id]) { msg.hidden = true; inp.classList.remove('invalid'); inp.removeAttribute('aria-invalid'); }
+      else if (show) { msg.hidden = false; inp.classList.add('invalid'); inp.setAttribute('aria-invalid', 'true'); first = first || inp; }
+    }
+    if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); first.focus({ preventScroll: true }); }
   }
 
   function renderFormBottom() {
     const el = $('formBottom');
     if (!S.registered) {
-      el.innerHTML = '<button class="btn primary big" type="button" id="continueBtn"' + (formValid() ? '' : ' disabled') + '>繼續</button>';
+      el.innerHTML = '<button class="btn primary big" type="button" id="continueBtn">繼續</button>';
       $('continueBtn').onclick = (e) => doRegister(e.currentTarget);
       return;
     }
@@ -217,12 +232,12 @@
       <h2>設定 OwnTracks <span class="muted small">（${esc(me.name)} 專屬）</span></h2>
       <ol class="steps">
         <li>還沒安裝？<a href="${PLAY_URL}" target="_blank" rel="noopener">到 Google Play 下載 OwnTracks</a></li>
-        <li>按「⚡ 一鍵設定」，在 OwnTracks 按匯入（Import）<br><span class="muted small">不能一鍵設定時：複製連結 → OwnTracks 設定 → 連線：模式選 <b>HTTP</b>，URL 貼上</span></li>
+        <li>按「一鍵設定」，在 OwnTracks 按匯入（Import）<br><span class="muted small">不能一鍵設定時：複製連結 → OwnTracks 設定 → 連線：模式選 <b>HTTP</b>，URL 貼上</span></li>
         <li>回到 OwnTracks 主畫面，切到 <b>Move</b> 模式</li>
       </ol>
       <input type="text" readonly value="${esc(masked)}" aria-label="專屬追蹤連結（已隱藏金鑰）">
-      <div class="row btns"><button class="btn primary" type="button" id="copyTrack">複製連結</button><a class="btn" id="otOne" href="${esc(ownTracksConfigUrl(me.id, me.token))}">⚡ 一鍵設定</a></div>
-      <p class="muted small" style="margin:6px 0 0">⚠ 這是你的個人金鑰，不要分享給別人</p>
+      <div class="row btns"><button class="btn primary" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" id="otOne" href="${esc(ownTracksConfigUrl(me.id, me.token))}">${ICON('zap')}一鍵設定</a></div>
+      <p class="muted small warn-line" style="margin:6px 0 0">${ICON('triangle-alert')}這是你的個人金鑰，不要分享給別人</p>
       <div class="conn" id="conn"></div>
     </section>
     <button class="btn primary big" type="button" id="startBtn">開始</button>`;
@@ -241,7 +256,7 @@
 
   async function doRegister(btn) {
     const f = S.form;
-    if (!formValid()) return;
+    if (!formValid()) { markRequired(true); return; }
     const c = courseById(f.courseId);
     const course = c ? (await (async () => {
       const g = await loadCourseGeo(c);
@@ -275,7 +290,7 @@
     const r = S.runner, me = S.me;
     const c = r.course ? courseById(r.course.id) : null;
     const st = r.state;
-    const lockPill = r.mode === 'free' ? '' : st === 'waiting' ? '<span class="pill">🔒 要改請按上方「取消重來」</span>' : st === 'running' ? '<span class="pill">🔒 比賽中無法變更</span>' : '';
+    const lockPill = r.mode === 'free' ? '' : st === 'waiting' ? '<span class="pill">' + ICON('lock') + '要改請按上方「取消重來」</span>' : st === 'running' ? '<span class="pill">' + ICON('lock') + '比賽中無法變更</span>' : '';
     const ended = st === 'finished' || st === 'cancelled';
     // 記住「這筆分享已結束」：下次打開直接進選角畫面，不用等後端回應
     if (!!me.ended !== ended) { me.ended = ended; save(); }
@@ -283,7 +298,8 @@
     root.innerHTML = `
   <main>
     <section class="card hello">
-      <div class="who">${avatarTag(r, 44)}<div><b>嗨，${esc(r.name)}</b><div class="small muted">跑者編號 ${esc(me.id)}</div></div></div>
+      <button type="button" class="scheme-btn" data-scheme-toggle aria-label="切換深淺模式" title="切換深淺模式">${ICON('moon')}${ICON('sun')}</button>
+      <div class="who">${avatarTag(r, 44)}<div><b>嗨，${esc(r.name)}</b></div></div>
     </section>
     <div id="raceCard"></div>
     <section class="card form">
@@ -293,22 +309,23 @@
     </section>
     <section class="card">
       <h2>① 給朋友的觀看連結</h2>
-      <div class="qr" id="qr"></div>
       <input type="text" readonly value="${esc(vurl)}" aria-label="觀看連結">
       <div class="row btns">
-        <button class="btn primary" type="button" id="shareV">分享</button>
-        <button class="btn" type="button" id="copyV">複製</button>
-        <a class="btn" href="${esc(vurl)}" target="_blank" rel="noopener">預覽</a>
+        <button class="btn primary" type="button" id="shareV">${ICON('share-2')}分享</button>
+        <button class="btn" type="button" id="copyV">${ICON('copy')}複製</button>
+        <a class="btn" href="${esc(vurl)}" target="_blank" rel="noopener">${ICON('eye')}預覽</a>
       </div>
+      <button class="linkbtn qr-toggle" type="button" id="qrBtn" aria-expanded="false" aria-controls="qr">${ICON('qr-code')}<span>顯示 QR 碼（當面給朋友掃）</span></button>
+      <div class="qr" id="qr" hidden></div>
       <div class="live-preview" id="seeNow"></div>
     </section>
-    <section class="card">
+    ${ended ? '' : `<section class="card">
       <h2>② OwnTracks <span class="pill" id="otPill"></span></h2>
       <details style="font-size:14px"><summary class="muted">查看我的專屬連結</summary>
         <input type="text" readonly value="${esc(trackUrl(me.id, '').replace(/t=$/, 't=••••••'))}" style="margin-top:8px">
-        <div class="row btns"><button class="btn" type="button" id="copyTrack">複製連結</button><a class="btn" href="${esc(ownTracksConfigUrl(me.id, me.token))}">⚡ 一鍵設定</a></div>
+        <div class="row btns"><button class="btn" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" href="${esc(ownTracksConfigUrl(me.id, me.token))}">${ICON('zap')}一鍵設定</a></div>
       </details>
-    </section>
+    </section>`}
     ${ended ? '' : `<section class="card">
       <h2>${r.mode === 'free' ? '出發前檢查' : '比賽當天檢查'}</h2>
       <ul class="todo">
@@ -321,9 +338,17 @@
   </main>`;
     if (c) fillCourseSum($('homeCourseSum'), c);
     renderQR(vurl);
-    $('shareV').onclick = () => share({ title: r.name + ' 的即時位置', text: '來看 ' + r.name + ' 的即時位置！', url: vurl });
+    // QR 碼預設收起來（佔了將近一整個畫面）；在會場要當面給朋友掃時再打開
+    $('qrBtn').onclick = (e) => {
+      const b = e.currentTarget, open = $('qr').hidden;
+      $('qr').hidden = !open;
+      b.setAttribute('aria-expanded', String(open));
+      b.querySelector('span').textContent = open ? '收起 QR 碼' : '顯示 QR 碼（當面給朋友掃）';
+    };
+    $('shareV').onclick = () => share({ title: r.name + '的即時位置', text: '來看' + r.name + '的即時位置！', url: vurl });
     $('copyV').onclick = async () => toast((await copyText(vurl)) ? '已複製觀看連結' : '複製失敗，請長按選取');
-    $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token))) ? '已複製專屬連結' : '複製失敗');
+    // 分享結束後不顯示 OwnTracks 卡片（用不到了），所以按鈕可能不存在
+    if ($('copyTrack')) $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token))) ? '已複製專屬連結' : '複製失敗');
     renderRaceCard();
     startPoll(ended ? 0 : 10000);
   }
@@ -368,7 +393,7 @@
       h = `<section class="card race wait-c">
       <div class="race-top"><b>等待起跑</b>${racePill(ls, lt)}</div>
       ${statsHtml([[cd, gun && gun < now ? '已鳴槍' : '距離鳴槍'], [gun ? fmtClock(gun) : '–', '官方鳴槍' + (info && info.gun_note ? '（暫定）' : '')], [r.batt != null ? Math.round(r.batt) + '%' : '–', '手機電量']])}
-      <p class="auto-note" style="margin-top:0">✅ 不用按任何按鈕：你跨過起跑線時會<b>自動開始計時</b>，分梯次起跑也以你本人跨線的時間計算。<br>在會場走動、熱身都不會算進距離。${early ? '<br>⏰ 鳴槍前 30 分鐘才開始偵測跨線（比賽日 ' + fmtDate(gun) + '）。' : ''}</p>
+      <p class="auto-note" style="margin-top:0">${ICON('circle-check')}不用按任何按鈕：你跨過起跑線時會<b>自動開始計時</b>，分梯次起跑也以你本人跨線的時間計算。<br>在會場走動、熱身都不會算進距離。${early ? '<br>' + ICON('alarm-clock') + '鳴槍前 30 分鐘才開始偵測跨線（比賽日 ' + fmtDate(gun) + '）。' : ''}</p>
       <div class="redo"><button class="linkbtn" type="button" data-act="startedAsk">已經跨過起跑線，卻沒有開始計時？</button><br><button class="linkbtn" type="button" data-act="redo">設定有誤？取消重來</button></div>
     </section>`;
       see = '朋友目前會看到「等待起跑」和鳴槍倒數';
@@ -377,7 +402,7 @@
       h = `<section class="card race">
       <div class="race-top"><b>${free ? '自由跑・進行中' : '比賽進行中'}</b>${racePill(ls, lt)}</div>
       ${statsHtml([[s.dist.toFixed(2), '公里'], [fmtDur(s.el), '經過時間'], [fmtPace(s.pace), '平均配速']])}
-      <button class="btn finish big" type="button" data-act="finish">🏁 ${free ? '結束・停止分享' : '我完賽了・停止分享'}</button>
+      <button class="btn finish big" type="button" data-act="finish">${ICON('flag')}${free ? '結束・停止分享' : '我完賽了・停止分享'}</button>
       <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時（朋友頁面的平均配速只算移動中的時間，等紅綠燈不會拖慢）。<br>忘了按結束也沒關係：超過 2 小時沒有新位置會自動結束。'
         : '忘了按也沒關係：抵達終點會自動標記完賽；超過 2 小時沒有新位置也會自動結束。'}</p>
     </section>`;
@@ -386,17 +411,17 @@
       const race = r.mode === 'race' && r.startedAt;
       const title = !r.startedAt ? '已停止分享' : r.reason === 'timeout' ? '超過 2 小時沒有新位置，已自動結束分享' : race ? '完賽！已停止分享位置' : '跑完了！已停止分享位置';
       h = `<section class="card race done">
-      <div class="medal">${r.startedAt ? '🏅' : '🛑'}</div>
+      ${!r.startedAt ? `<div class="medal">${ICON('octagon-x')}</div>` : RT.finishBadge(r, 120, r.reason === 'timeout' ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : s.dist.toFixed(s.dist < 10 ? 1 : 0) + 'K')}
       <p class="done-title">${title}</p>
       ${r.startedAt ? statsHtml([[fmtDur(s.el), race ? '完賽時間' : '總時間'], [s.dist.toFixed(2), '公里'], [fmtPace(s.pace), '平均配速']]) : ''}
-      <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。之後 OwnTracks 再送來的位置都不會被記錄。<br>👉 記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
-      <div class="row btns">${r.startedAt ? '<button class="btn primary" type="button" data-act="shareResult">分享成績</button>' : ''}<button class="btn" type="button" data-act="resume">按錯了，恢復分享</button></div>
-      <div class="redo"><button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
+      <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。之後 OwnTracks 再送來的位置都不會被記錄。<br>${ICON('lightbulb')}記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
+      ${r.startedAt ? '<div class="row btns"><button class="btn primary big" type="button" data-act="shareResult">分享成績</button></div>' : ''}
+      <div class="redo redo-row"><button class="linkbtn" type="button" data-act="resume">按錯了，恢復分享</button><span aria-hidden="true">｜</span><button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
     </section>`;
       see = r.startedAt ? '朋友目前會看到「' + (race && r.reason !== 'timeout' ? '已完賽 ' : '已結束 ') + fmtDur(s.el) + '」' : '朋友目前會看到「已結束」';
     } else if (r.state === 'cancelled') {
       h = `<section class="card race done">
-      <div class="medal">🚫</div>
+      <div class="medal">${ICON('ban')}</div>
       <p class="done-title">已取消這次分享</p>
       <p class="auto-note" style="text-align:center">不再記錄位置。朋友的觀看頁會顯示「已取消」。</p>
       <button class="btn primary big" type="button" data-act="new">建立新的分享</button>
@@ -418,7 +443,7 @@
     }
     el.innerHTML = h;
     const sn = $('seeNow'); if (sn) sn.innerHTML = see.startsWith('<') ? see : esc(see);
-    const op = $('otPill'); if (op) op.textContent = r.lastTs ? '✓ 已收到定位' : '尚未收到定位';
+    const op = $('otPill'); if (op) op.innerHTML = r.lastTs ? ICON('check') + '已收到定位' : '尚未收到定位';
   }
 
   /* ───── 動作 ───── */
@@ -459,7 +484,8 @@
   function finishSheet() {
     const r = S.runner, s = stats(r), free = r.mode === 'free';
     openSheet(`<h3>${free ? '確定結束了嗎？' : '確定完賽了嗎？'}</h3>
-      <p>按下後會停止分享位置，朋友會看到你的${free ? '紀錄' : '完賽成績'} <b>${fmtDur(s.el)}</b>。<br>按錯的話可以再恢復分享。</p>
+      <div class="sheet-score"><span>${free ? '目前紀錄' : '完賽成績'}</span><b>${fmtDur(s.el)}</b><small>${s.dist.toFixed(2)} 公里</small></div>
+      <p>按下後會停止分享位置，朋友會看到這個${free ? '紀錄' : '成績'}。按錯的話可以再恢復分享。</p>
       <button class="btn finish big" type="button" id="sOk">${free ? '確定結束' : '確定完賽'}</button>
       <button class="btn big" type="button" id="sNo">還在跑，取消</button>`, (bg, close) => {
       bg.querySelector('#sNo').onclick = close;
@@ -533,7 +559,7 @@
           S.runner = j.runner;
           if (S.view === 'home') await updateDist(j.runner);
           if (S.view === 'form') renderConn();
-          else if (S.view === 'home') { if (prev !== j.runner.state) { renderHome(); return; } renderRaceCard(true); const op = $('otPill'); if (op) op.textContent = j.runner.lastTs ? '✓ 已收到定位' : '尚未收到定位'; }
+          else if (S.view === 'home') { if (prev !== j.runner.state) { renderHome(); return; } renderRaceCard(true); const op = $('otPill'); if (op) op.innerHTML = j.runner.lastTs ? ICON('check') + '已收到定位' : '尚未收到定位'; }
         }
       } catch (e) { /* 下次再試 */ }
       if (!document.hidden) S.pollT = setTimeout(tick, ms);

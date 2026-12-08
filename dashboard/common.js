@@ -237,6 +237,15 @@
     return avatarImg(id, size);
   }
 
+  /* ───── 完賽徽章：角色頭像＋胸前一面獎牌（OpenMoji 風：粗黑線、平塗）
+     label＝牌面文字（42K、5.2K…）；不給 label 就只有頭像（例如逾時自動結束） ───── */
+  const medalSvg = (t) => '<svg class="medal-svg" viewBox="0 0 72 72" aria-hidden="true"><g stroke="#000" stroke-width="2.5" stroke-linejoin="round">' +
+    '<path d="M18 2h12l12 30-10 3z" fill="#61b2e4"/><path d="M54 2H42L30 32l10 3z" fill="#d22f27"/>' +
+    '<circle cx="36" cy="50" r="19" fill="#fcea2b"/><circle cx="36" cy="50" r="13.5" fill="none" stroke-width="1.6"/></g>' +
+    '<text x="36" y="55" text-anchor="middle" font-size="' + (t.length > 3 ? 11 : t.length > 2 ? 13 : 15) + '" font-weight="700" fill="#000">' + esc(t) + '</text></svg>';
+  const finishBadge = (runner, size, label) => '<div class="finish-badge' + (label ? '' : ' no-medal') + '" style="--fb:' + size + 'px"><div class="av-ring">' +
+    avatarTag(runner, size) + '</div>' + (label ? medalSvg(label) : '') + '</div>';
+
   /* ───── 網址 ───── */
   function siteBase() { return location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, ''); }
   const viewerUrl = (id) => siteBase() + '?r=' + encodeURIComponent(id);
@@ -263,6 +272,6 @@
 
   window.RT = {
     C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, parseGPX, loadCourses, loadCourseGeo, courseLabel,
-    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
+    fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, finishBadge, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();
