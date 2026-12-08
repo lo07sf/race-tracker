@@ -410,7 +410,7 @@
   }
   function renderLegend() {
     const r = state.runner;
-    const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap · 圖示 <a href="https://openmoji.org/" target="_blank" rel="noopener" style="color:inherit">OpenMoji</a></span>';
+    const attr = '<span class="attr">地圖 © OpenFreeMap © OpenStreetMap</span>';
     const fp = '<img class="fp-i" alt="" src="' + fpUrl(fpKind(r), 26, 19) + '">';
     $('legend').innerHTML = r && r.mode === 'race'
       ? '<span>' + fp + '已跑</span><span><i style="background:var(--series-1);opacity:.35"></i>剩餘賽道</span>' + attr
