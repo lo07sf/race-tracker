@@ -81,7 +81,9 @@
     const opts = '<option value="">不使用賽道（自由跑）</option>' + Object.keys(groups).map((g) =>
       '<optgroup label="' + esc(g) + '">' + groups[g].map((c) => '<option value="' + c.id + '"' + (c.id === f.courseId ? ' selected' : '') + '>' + esc(c.distance) + '（' + esc(c.start) + ' → ' + esc(c.finish) + '）</option>').join('') + '</optgroup>').join('');
 
-    root.innerHTML = `
+    const last = S.me && S.me.id && S.me.ended
+      ? '<div class="last-share"><span>上次的分享已結束</span><button type="button" class="linkbtn" data-act="last">查看上次 ›</button></div>' : '';
+    root.innerHTML = `${last}
   <section class="pick-hero">
     <h1>選擇你的跑步夥伴</h1>
     <p>左右滑動選角，開跑後會帶著牠的腳印出現在地圖上</p>
@@ -275,6 +277,8 @@
     const st = r.state;
     const lockPill = r.mode === 'free' ? '' : st === 'waiting' ? '<span class="pill">🔒 要改請按上方「取消重來」</span>' : st === 'running' ? '<span class="pill">🔒 比賽中無法變更</span>' : '';
     const ended = st === 'finished' || st === 'cancelled';
+    // 記住「這筆分享已結束」：下次打開直接進選角畫面，不用等後端回應
+    if (!!me.ended !== ended) { me.ended = ended; save(); }
     const vurl = viewerUrl(me.id);
     root.innerHTML = `
   <main>
@@ -428,6 +432,7 @@
     else if (act === 'startedAsk') startedSheet();
     else if (act === 'start') changeState('start', b);
     else if (act === 'new') { prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0); }
+    else if (act === 'last') openLast(b);
     else if (act === 'shareResult') {
       const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
       share({ title: r.name + ' 的成績', text: r.name + (c ? ' 完成 ' + courseLabel(c) + '！成績 ' : ' 跑完了！時間 ') + fmtDur(s.el) + '，' + s.dist.toFixed(2) + ' km，平均配速 ' + fmtPace(s.pace) + '/km', url: viewerUrl(S.me.id) });
@@ -556,18 +561,40 @@
     };
   }
 
+  /* ───── 讀取上次的分享（狀態＋距離），成功回傳 true ───── */
+  async function loadLast() {
+    const j = await apiGet({ r: S.me.id, meta: 1 });
+    if (!j.ok) return false;
+    S.runner = j.runner;
+    if (j.runner.state !== 'ready') {
+      try { const jj = await fetchRunner(); if (jj.ok) { S.runner = jj.runner; await updateDist(jj.runner); } } catch (e) { /* 先顯示狀態 */ }
+    }
+    return true;
+  }
+  // 選角畫面上方的「查看上次 ›」：回到上次（已結束）的分享，可分享成績或恢復分享
+  async function openLast(btn) {
+    btn.disabled = true; btn.textContent = '載入中…';
+    try {
+      if (await loadLast()) {
+        if (S.runner.state === 'ready') { S.me.ended = false; save(); S.registered = true; renderForm(); return; }
+        renderHome(); scrollTo(0, 0); return;
+      }
+      // 後端已刪除（結束超過 3 天）：不再提示
+      S.me.ended = false; S.me.id = ''; S.me.token = ''; save();
+      toast('上次的分享已過期刪除'); renderForm();
+    } catch (e) { showErr('連線失敗，請確認網路後再試'); btn.disabled = false; btn.textContent = '查看上次 ›'; }
+  }
+
   /* ───── 啟動 ───── */
   (async function init() {
     if (location.protocol === 'file:') showErr('請用網址開啟本頁（直接開啟本機檔案時無法連線）');
     try { S.courses = await loadCourses(); } catch (e) { S.courses = []; }
     prefillForm();
-    if (S.me && S.me.id && S.me.token) {
+    // 上次的分享已結束：直接顯示選角畫面，不必等後端（要看上次的成績再點上方提示）
+    if (S.me && S.me.id && S.me.token && !S.me.ended) {
       try {
-        const j = await apiGet({ r: S.me.id, meta: 1 });
-        if (j.ok) {
-          S.runner = j.runner;
-          if (j.runner.state === 'ready') { S.registered = true; renderForm(); return; }
-          try { const jj = await fetchRunner(); if (jj.ok) { S.runner = jj.runner; await updateDist(jj.runner); } } catch (e) { /* 先顯示狀態 */ }
+        if (await loadLast()) {
+          if (S.runner.state === 'ready') { S.registered = true; renderForm(); return; }
           renderHome(); return;
         }
       } catch (e) { showErr('連線失敗，請確認網路後重新整理'); }
