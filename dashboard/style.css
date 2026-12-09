@@ -405,7 +405,15 @@ body { font-family: "Huninn", "Microsoft JhengHei", sans-serif; }
 }
 .card { border-radius: 18px; }
 .tile { border-radius: 14px; }
-.tile:nth-child(3n+1) { background: var(--om-1); } .tile:nth-child(3n+2) { background: var(--om-2-soft); } .tile:nth-child(3n) { background: var(--om-3-soft); }
+/* 每一排同一個顏色（顏色跟著「排」走，不跟著第幾格輪，一排幾格都不會錯開）
+   一般：一排 3 格 → 黃、藍；窄螢幕（≤360，一排 2 格）→ 黃、藍、綠 */
+.tile:nth-child(-n+3) { background: var(--om-1); }
+.tile:nth-child(n+4) { background: var(--om-2-soft); }
+@media (max-width: 360px) {
+  .tile:nth-child(-n+2) { background: var(--om-1); }
+  .tile:nth-child(n+3) { background: var(--om-2-soft); }
+  .tile:nth-child(n+5) { background: var(--om-3-soft); }
+}
 .tile .hint, .tile .label, .tile .val { color: #000 !important; }
 :root[data-scheme="dark"] .tile:nth-child(n) { background: var(--surface-1); }
 :root[data-scheme="dark"] .tile .hint, :root[data-scheme="dark"] .tile .label { color: var(--text-secondary) !important; }
@@ -446,10 +454,14 @@ body { font-family: "Huninn", "Microsoft JhengHei", sans-serif; }
 /* ── 深色模式：保留配色特色（不要整片灰） ── */
 :root[data-scheme="dark"] .av-card.sel { background: var(--om-1); }
 :root[data-scheme="dark"] .av-card.sel b { color: #000; }
-:root[data-scheme="dark"] .tile:nth-child(3n+1) { background: color-mix(in srgb, var(--om-1) 22%, var(--surface-1)); border-color: var(--om-1) !important; }
-:root[data-scheme="dark"] .tile:nth-child(3n+2) { background: color-mix(in srgb, var(--om-2) 22%, var(--surface-1)); border-color: var(--om-2) !important; }
-:root[data-scheme="dark"] .tile:nth-child(3n) { background: color-mix(in srgb, var(--om-3) 22%, var(--surface-1)); border-color: var(--om-3) !important; }
-:root[data-scheme="dark"] .tile:nth-child(3n+1) .val { color: var(--text-primary) !important; }
+:root[data-scheme="dark"] .tile:nth-child(-n+3) { background: color-mix(in srgb, var(--om-1) 22%, var(--surface-1)); border-color: var(--om-1) !important; }
+:root[data-scheme="dark"] .tile:nth-child(n+4) { background: color-mix(in srgb, var(--om-2) 22%, var(--surface-1)); border-color: var(--om-2) !important; }
+@media (max-width: 360px) {
+  :root[data-scheme="dark"] .tile:nth-child(-n+2) { background: color-mix(in srgb, var(--om-1) 22%, var(--surface-1)); border-color: var(--om-1) !important; }
+  :root[data-scheme="dark"] .tile:nth-child(n+3) { background: color-mix(in srgb, var(--om-2) 22%, var(--surface-1)); border-color: var(--om-2) !important; }
+  :root[data-scheme="dark"] .tile:nth-child(n+5) { background: color-mix(in srgb, var(--om-3) 22%, var(--surface-1)); border-color: var(--om-3) !important; }
+}
+:root[data-scheme="dark"] .tile:nth-child(n) .val { color: var(--text-primary) !important; }
 :root[data-scheme="dark"] .card.race { background: color-mix(in srgb, var(--om-3) 20%, var(--surface-1)); border-color: var(--om-3) !important; }
 :root[data-scheme="dark"] .card.race.wait-c { background: color-mix(in srgb, var(--om-1) 18%, var(--surface-1)); border-color: var(--om-1) !important; }
 :root[data-scheme="dark"] .card.race.done { background: var(--surface-1); border-color: var(--line) !important; }
@@ -539,3 +551,25 @@ input[type=text][readonly]:focus { outline: none; }
 /* 完賽卡底部：恢復分享、建立新的分享並排成兩個小連結（避免誤按恢復） */
 .redo-row { display: flex; justify-content: center; align-items: center; gap: 2px; flex-wrap: wrap; }
 .redo-row > span { color: var(--grid); }
+
+/* ── 地圖公里標記的小卡片（點圈圈出現）：跟按鈕同款粗框＋錯位陰影 ── */
+.km-pop .maplibregl-popup-tip { display: none; }
+.km-pop .maplibregl-popup-content {
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  padding: 8px 14px; font: inherit; text-align: center;
+  background: var(--surface-1); color: var(--text-primary);
+  border: 2.5px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
+.km-pop b { font-size: 13px; }
+.km-pop .kp-time { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.km-pop .kp-sub { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ── 成績圖片面板：選淺色／深色＋預覽 ── */
+.share-sheet h3 { text-align: center; }
+.theme-pick { display: flex; gap: 10px; margin: 0 0 12px; }
+.theme-pick button { flex: 1; font: inherit; font-size: 15px; padding: 8px 0; color: var(--text-primary); background: var(--surface-1); border: 2.5px solid var(--line); border-radius: 999px; cursor: pointer; }
+.theme-pick button[aria-pressed="true"] { background: var(--om-1); color: #000; box-shadow: 2px 2px 0 var(--line); }
+.share-prev { display: flex; justify-content: center; }
+.share-prev img { display: block; height: min(50vh, 440px); aspect-ratio: 9 / 16; object-fit: contain; border: 2.5px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transition: opacity .15s; }
+.sheet p.share-hint { margin: 8px 0 0; font-size: 13px; text-align: center; }
+.share-img-btn { margin-top: 12px; }

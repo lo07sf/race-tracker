@@ -29,7 +29,7 @@
   function forgetMe() {
     S.me = null; S.runner = null;
     try { localStorage.removeItem(LS); } catch (e) { /* 忽略 */ }
-    T.raw.clear(); T.cursor = 1; T.epoch = null; T.sess = null; T.dist = null;
+    T.raw.clear(); T.cursor = 1; T.epoch = null; T.sess = null; T.dist = null; T.pts = [];
   }
   // 結束後 1 小時內繼續慢慢抓：手機佇列裡還沒送到的位置會陸續補上，距離跟著更新
   const pollMs = (r) => r.state === 'finished' ? (r.finishedAt && Date.now() - r.finishedAt < 3600e3 ? 30000 : 0) : r.state === 'cancelled' ? 0 : 10000;
@@ -422,7 +422,7 @@
       <p class="done-title">${title}</p>
       ${r.startedAt ? statsHtml([[fmtDur(s.el), race ? '完賽時間' : '總時間'], [s.dist.toFixed(2), '公里'], [fmtPace(s.pace), '平均配速']]) : ''}
       <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。手機裡還沒送出的位置會陸續補上（距離可能再增加一點）；按結束之後的位置不會被記錄。<br>${ICON('lightbulb')}記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
-      ${r.startedAt ? '<div class="row btns"><button class="btn primary big" type="button" data-act="shareResult">分享成績</button></div>' : ''}
+      ${r.startedAt ? '<div class="row btns"><button class="btn primary big" type="button" data-act="shareResult">分享成績</button><button class="btn big" type="button" data-act="shareImage">'+ICON('image')+'成績圖片</button></div>' : ''}
       <div class="redo redo-row"><button class="linkbtn" type="button" data-act="resume">按錯了，恢復分享</button><span aria-hidden="true">｜</span><button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
     </section>`;
       see = r.startedAt ? '朋友目前會看到「' + (race && r.reason !== 'timeout' ? '已完賽 ' : '已結束 ') + fmtDur(s.el) + '」' : '朋友目前會看到「已結束」';
@@ -467,6 +467,11 @@
       // 已結束／已取消 → 全新空白表單；還沒開始（修改設定）→ 保留剛填的內容方便修改
       if (S.runner && (S.runner.state === 'finished' || S.runner.state === 'cancelled')) forgetMe();
       prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0);
+    }
+    else if (act === 'shareImage') {
+      const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
+      if (!T.pts || T.pts.length < 2) { toast('位置資料還在載入，請稍候再試'); return; }
+      RT.openShareImage({ runner: r, pts: T.pts, course: r.mode === 'race' ? T.geo : null, title: c ? courseLabel(c) : '', distKm: s.dist, elapsedMs: s.el, avgPace: s.pace });
     }
     else if (act === 'shareResult') {
       const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
@@ -544,7 +549,7 @@
     return j;
   }
   async function updateDist(r) {
-    if (!r || !r.startedAt) { T.dist = null; return; }
+    if (!r || !r.startedAt) { T.dist = null; T.pts = []; return; }
     if (r.mode === 'race' && r.course) {
       if (T.geoId !== r.course.id) {
         T.geoId = r.course.id; T.geo = null;
@@ -553,6 +558,7 @@
       }
     } else { T.geo = null; T.geoId = null; }
     const out = RT.trackPoints(r, RT.cleanPoints(T.raw.values(), r.startedAt, r.finishedAt || Infinity), r.mode === 'race' ? T.geo : null);
+    T.pts = out;
     T.dist = out.length ? out[out.length - 1].d : 0;
   }
 

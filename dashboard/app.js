@@ -81,7 +81,8 @@
       }
     }
     const partial = last.d - (k - 1) * 1000;
-    if (partial > 50 && r.state !== 'finished') splits.push({ km: (k - 1) + partial / 1000, pace: ((last.ts - prevT) / 1000) / (partial / 1000), cum: last.ts - t0, partial: true });
+    // 不滿一公里的最後一段也列出（跑步中＝進行中那段；結束後＝最後衝刺那段），各段時間加起來才等於總時間
+    if (partial > 50) splits.push({ km: (k - 1) + partial / 1000, pace: ((last.ts - prevT) / 1000) / (partial / 1000), cum: last.ts - t0, partial: true });
     const full = splits.filter((s) => !s.partial);
     const fastest = full.length ? full.reduce((m, s) => (s.pace < m.pace ? s : m)) : null;
 
@@ -218,6 +219,7 @@
         'text-field': ['get', 'k'], 'text-size': ['interpolate', ['linear'], ['zoom'], 11, 9, 14, 12, 17, 14],
         'text-allow-overlap': true, 'text-ignore-placement': true, ...(baseFont ? { 'text-font': baseFont } : {}) },
         paint: { 'text-color': '#000' } });
+      bindKmPopup();
       mapReady = true;
       renderMap();
       map.once('idle', () => { document.body.dataset.ready = '1'; });
@@ -259,11 +261,43 @@
     else map.easeTo({ center: p, duration: 800 });
   }
 
+  /* 點公里標記 → 小卡片顯示「幾點通過、累計時間、這一公里配速」。
+     圈圈只有約 20px，手指不好點中：以點擊處為中心 ±16px 的範圍內找最近的標記 */
+  let kmPop = null;
+  function bindKmPopup() {
+    const R = 16;
+    map.on('click', (e) => {
+      const { x, y } = e.point;
+      const hits = map.queryRenderedFeatures([[x - R, y - R], [x + R, y + R]], { layers: ['km-dot'] });
+      if (!hits.length) { if (kmPop) kmPop.remove(); return; }
+      const f = hits.reduce((best, h) => {
+        const p = map.project(h.geometry.coordinates), dd = (p.x - x) ** 2 + (p.y - y) ** 2;
+        return !best || dd < best.dd ? { h, dd } : best;
+      }, null).h;
+      const p = f.properties, at = Number(p.at);
+      const html = '<b>第 ' + esc(p.k) + ' 公里</b>' + (at
+        ? '<span class="kp-time">' + fmtClock(at) + ' 通過</span><span class="kp-sub">累計 ' + fmtDur(Number(p.cum)) + '・這公里 ' + fmtPace(Number(p.pace)) + '</span>'
+        : '<span class="kp-sub">通過時間計算中</span>');
+      if (!kmPop) kmPop = new maplibregl.Popup({ closeButton: false, offset: 16, className: 'km-pop', maxWidth: '240px' });
+      kmPop.setLngLat(f.geometry.coordinates).setHTML(html).addTo(map);
+    });
+    // 電腦版：滑到標記上變成手指游標
+    map.on('mouseenter', 'km-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
+    map.on('mouseleave', 'km-dot', () => { map.getCanvas().style.cursor = ''; });
+  }
+
   /* 已跑過的每一公里位置：比賽取賽道上的點（跟已跑路線對齊），自由跑沿 GPS 軌跡內插 */
-  function kmMarks(course, pts) {
+  function kmMarks(course, pts, splits, t0) {
     if (!pts || pts.length < 2) return EMPTY;
     const lastD = pts[pts.length - 1].d, feats = [];
-    const add = (k, lon, lat) => feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { k: String(k) } });
+    // 每個標記帶上通過時間、累計時間、這一公里的配速（跟分段表同一份資料），點圈圈時顯示
+    const byKm = {};
+    (splits || []).forEach((s) => { if (!s.partial) byKm[s.km] = s; });
+    const add = (k, lon, lat) => {
+      const s = byKm[k];
+      feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] },
+        properties: { k: String(k), at: s && t0 ? t0 + s.cum : 0, cum: s ? s.cum : 0, pace: s ? s.pace : 0 } });
+    };
     if (course) {
       for (let k = 1; k * 1000 <= lastD && k * 1000 <= course.total; k++) { const p = courseAt(course, k * 1000); add(k, p.lon, p.lat); }
     } else {
@@ -295,7 +329,7 @@
     }
     map.getSource('done').setData(done);
     state.doneLine = done;
-    map.getSource('km').setData(kmMarks(race ? c : null, d.pts));
+    map.getSource('km').setData(kmMarks(race ? c : null, d.pts, d.splits, r.startedAt));
     updateSlimeWave();
     const startPt = race ? [c.pts[0].lon, c.pts[0].lat] : (d.pts && d.pts.length ? [d.pts[0].lon, d.pts[0].lat] : null);
     const showStart = startPt && (r.state === 'waiting' || r.mode === 'free');
@@ -499,6 +533,7 @@
       $('progressPct').textContent = pct.toFixed(0) + '%';
       $('remain').textContent = kind === 'doneRace' ? '全程 ' + (c.total / 1000).toFixed(3).replace(/0+$/, '') + ' km' : '剩 ' + ((c.total - done) / 1000).toFixed(2) + ' km';
     }
+    $('shareImgBtn').hidden = !((kind === 'doneRace' || kind === 'doneFree') && d && d.pts && d.pts.length > 1);
     if (kind === 'doneRace' || kind === 'doneFree') {
       const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 15 分鐘沒有新位置，自動結束' }[r.reason] || '';
       $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
@@ -515,7 +550,7 @@
   function renderSplits() {
     const d = state.d, tb = $('splits');
     if (!d || !d.splits || !d.splits.length) { tb.innerHTML = '<tr><td colspan="3" class="muted">跑滿 1 公里後出現</td></tr>'; return; }
-    tb.innerHTML = d.splits.slice().reverse().map((s) => '<tr' + (s.partial ? ' class="partial"' : '') + '><td>' + (s.partial ? s.km.toFixed(2) + '（進行中）' : s.km) + '</td><td>' + fmtPace(s.pace) + '</td><td>' + fmtDur(s.cum) + '</td></tr>').join('');
+    tb.innerHTML = d.splits.slice().reverse().map((s) => '<tr' + (s.partial ? ' class="partial"' : '') + '><td>' + (s.partial ? s.km.toFixed(2) + (state.runner && state.runner.state === 'finished' ? '' : '（進行中）') : s.km) + '</td><td>' + fmtPace(s.pace) + '</td><td>' + fmtDur(s.cum) + '</td></tr>').join('');
   }
 
   function renderStatus() {
@@ -668,6 +703,13 @@
   /* ───────── 啟動 ───────── */
   $('pollSec').textContent = Math.round(POLL_MS / 1000);
   $('demoBanner').hidden = !DEMO;
+  $('shareImgBtn').innerHTML = ICON('image') + '產生成績圖片';
+  $('shareImgBtn').onclick = () => {
+    const r = state.runner, d = state.d;
+    if (!r || !d || !d.pts || d.pts.length < 2) return;
+    RT.openShareImage({ runner: r, pts: d.pts, course: r.mode === 'race' ? state.course : null, title: state.info ? courseLabel(state.info) : '',
+      distKm: d.last.d / 1000, elapsedMs: (r.finishedAt || d.last.ts) - r.startedAt, avgPace: d.avgPace });
+  };
   if (location.protocol === 'file:') { $('errBanner').innerHTML = '請用網址開啟本頁（直接開啟本機檔案時無法讀取資料）'; $('errBanner').hidden = false; }
   initMap();
   loadCache();
