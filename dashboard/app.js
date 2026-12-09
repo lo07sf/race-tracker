@@ -500,7 +500,7 @@
       $('remain').textContent = kind === 'doneRace' ? '全程 ' + (c.total / 1000).toFixed(3).replace(/0+$/, '') + ' km' : '剩 ' + ((c.total - done) / 1000).toFixed(2) + ' km';
     }
     if (kind === 'doneRace' || kind === 'doneFree') {
-      const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 2 小時沒有新位置，自動結束' }[r.reason] || '';
+      const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 15 分鐘沒有新位置，自動結束' }[r.reason] || '';
       $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
       const km = (kind === 'doneRace' && c ? c.total : d && d.last ? d.last.d : 0) / 1000;
       $('doneBadge').innerHTML = RT.finishBadge(r, 68, r.reason === 'timeout' || !km ? '' : km.toFixed(kind === 'doneRace' || km >= 10 ? 0 : 1) + 'K');

@@ -110,7 +110,7 @@ node tools/mock-gas/test-backend.js 8770
 | ready | 已按「繼續」，還沒按「開始」 |
 | waiting | 比賽模式：等待跨過起跑線 |
 | running | 計時中 |
-| finished | 已結束（抵達終點／按完賽／超過 2 小時沒有新位置） |
+| finished | 已結束（抵達終點／按完賽／超過 15 分鐘沒有新位置） |
 | cancelled | 起跑前取消分享 |
 
 - **起跑**：進入 GPX 起點 120 m 內、再離開 300 m 以上 → 起跑時間＝最後一次在起點附近的時間

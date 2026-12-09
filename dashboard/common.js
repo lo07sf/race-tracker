@@ -255,7 +255,9 @@
     const cfg = {
       _type: 'configuration', mode: 3, url: trackUrl(id, token), auth: false,
       deviceId: 'phone', tid: 'me', monitoring: 2,
-      moveModeLocatorInterval: 10, locatorInterval: 10, locatorDisplacement: 0
+      moveModeLocatorInterval: 10, locatorInterval: 10, locatorDisplacement: 0,
+      // 「Limit max locator frequency」：沒開的話 Android 會 1～2 秒就給一點，後端（每點約 3 秒）消化不完、越積越多
+      pegLocatorFastestIntervalToInterval: true
     };
     const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(cfg))));
     return 'owntracks:///config?inline=' + encodeURIComponent(b64);

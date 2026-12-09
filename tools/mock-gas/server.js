@@ -107,6 +107,12 @@ function simulate(q) {
     const j = () => (Math.random() - 0.5) * 0.00006;
     items.push({ _type: 'location', tst: Math.round((t0 + (hold + k) * iv * 1000) / 1000), lat: p.lat + j(), lon: p.lon + j(), alt: 10, acc: 6, vel: Math.round(3600 / pace), batt: Math.max(5, 95 - Math.round(k / 60)) });
   }
+  // 模擬的是「過去」那段跑步：把這次分享的建立時間往前推到它之前，否則會被後端當成手機佇列裡的舊資料丟掉
+  // （要測試丟舊點本身時加 &stale=1，保留真實的建立時間）
+  if (!q.stale) {
+    const H = vm.runInContext('RUN_HEADERS', ctx), ci = H.indexOf('created');
+    sheets.runners.rows.forEach((r) => { if (r[0] === q.u && Number(r[ci]) > t0 - 60e3) r[ci] = t0 - 60e3; });
+  }
   for (let i = 0; i < items.length; i += 50) ctx.doPost({ parameter: { u: q.u, t: q.t }, postData: { contents: JSON.stringify(items.slice(i, i + 50)) } });
   return { ok: true, points: items.length, from: Math.round(from), to: Math.round(to), total: Math.round(total) };
 }
@@ -131,7 +137,7 @@ http.createServer((req, res) => {
       if (u.pathname === '/mock/dump') return send(200, JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.rows.slice(0, 60)])), null, 1));
       if (u.pathname === '/mock/age') { // 把某跑者的時間往回推（測試逾時）：?id=&ms=
         const sh = sheets.runners, H = vm.runInContext('RUN_HEADERS', ctx); // const 不會掛在 global 上
-        sh.rows.forEach((r) => { if (r[0] === q.id) ['updated', 'last_ts'].forEach((k) => { const i = H.indexOf(k); if (r[i]) r[i] = Number(r[i]) - Number(q.ms); }); });
+        sh.rows.forEach((r) => { if (r[0] === q.id) ['updated', 'last_ts', 'created'].forEach((k) => { const i = H.indexOf(k); if (r[i]) r[i] = Number(r[i]) - Number(q.ms); }); });
         cache.clear(); return send(200, '{"ok":true}');
       }
       let f = decodeURIComponent(u.pathname);

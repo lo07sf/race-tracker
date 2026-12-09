@@ -24,6 +24,15 @@
   };
   function load() { try { return JSON.parse(localStorage.getItem(LS) || 'null'); } catch (e) { return null; } }
   function save() { try { localStorage.setItem(LS, JSON.stringify(S.me)); } catch (e) { /* 忽略 */ } }
+  // 一次性服務：分享結束後就忘掉名字、生日、角色，下次打開是全新的空白表單
+  // （分享進行中才記住，中途關掉頁面還能接回計時畫面）
+  function forgetMe() {
+    S.me = null; S.runner = null;
+    try { localStorage.removeItem(LS); } catch (e) { /* 忽略 */ }
+    T.raw.clear(); T.cursor = 1; T.epoch = null; T.sess = null; T.dist = null;
+  }
+  // 結束後 1 小時內繼續慢慢抓：手機佇列裡還沒送到的位置會陸續補上，距離跟著更新
+  const pollMs = (r) => r.state === 'finished' ? (r.finishedAt && Date.now() - r.finishedAt < 3600e3 ? 30000 : 0) : r.state === 'cancelled' ? 0 : 10000;
 
   /* ───── 小工具 ───── */
   function toast(msg) {
@@ -83,9 +92,7 @@
     const opts = '<option value="">不使用賽道（自由跑）</option>' + Object.keys(groups).map((g) =>
       '<optgroup label="' + esc(g) + '">' + groups[g].map((c) => '<option value="' + c.id + '"' + (c.id === f.courseId ? ' selected' : '') + '>' + esc(courseShort(c)) + '</option>').join('') + '</optgroup>').join('');
 
-    const last = S.me && S.me.id && S.me.ended
-      ? '<div class="last-share"><span>上次的分享已結束</span><button type="button" class="linkbtn" data-act="last">查看上次 ›</button></div>' : '';
-    root.innerHTML = `${last}
+    root.innerHTML = `
   <section class="pick-hero">
     <button type="button" class="scheme-btn" data-scheme-toggle aria-label="切換深淺模式" title="切換深淺模式">${ICON('moon')}${ICON('sun')}</button>
     <h1>選擇你的跑步夥伴</h1>
@@ -350,7 +357,7 @@
     // 分享結束後不顯示 OwnTracks 卡片（用不到了），所以按鈕可能不存在
     if ($('copyTrack')) $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token))) ? '已複製專屬連結' : '複製失敗');
     renderRaceCard();
-    startPoll(ended ? 0 : 10000);
+    startPoll(pollMs(r));
   }
 
   function renderQR(text) {
@@ -403,18 +410,18 @@
       <div class="race-top"><b>${free ? '自由跑・進行中' : '比賽進行中'}</b>${racePill(ls, lt)}</div>
       ${statsHtml([[s.dist.toFixed(2), '公里'], [fmtDur(s.el), '經過時間'], [fmtPace(s.pace), '平均配速']])}
       <button class="btn finish big" type="button" data-act="finish">${ICON('flag')}${free ? '結束・停止分享' : '我完賽了・停止分享'}</button>
-      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時（朋友頁面的平均配速只算移動中的時間，等紅綠燈不會拖慢）。<br>忘了按結束也沒關係：超過 2 小時沒有新位置會自動結束。'
-        : '忘了按也沒關係：抵達終點會自動標記完賽；超過 2 小時沒有新位置也會自動結束。'}</p>
+      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時（朋友頁面的平均配速只算移動中的時間，等紅綠燈不會拖慢）。<br>忘了按結束也沒關係：超過 15 分鐘沒有新位置會自動結束。'
+        : '忘了按也沒關係：抵達終點會自動標記完賽；超過 15 分鐘沒有新位置也會自動結束。'}</p>
     </section>`;
       see = free ? '朋友目前看得到你的即時位置與速度' : '朋友目前看得到你的即時位置';
     } else if (r.state === 'finished') {
       const race = r.mode === 'race' && r.startedAt;
-      const title = !r.startedAt ? '已停止分享' : r.reason === 'timeout' ? '超過 2 小時沒有新位置，已自動結束分享' : race ? '完賽！已停止分享位置' : '跑完了！已停止分享位置';
+      const title = !r.startedAt ? '已停止分享' : r.reason === 'timeout' ? '超過 15 分鐘沒有新位置，已自動結束分享' : race ? '完賽！已停止分享位置' : '跑完了！已停止分享位置';
       h = `<section class="card race done">
       ${!r.startedAt ? `<div class="medal">${ICON('octagon-x')}</div>` : RT.finishBadge(r, 120, r.reason === 'timeout' ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : s.dist.toFixed(s.dist < 10 ? 1 : 0) + 'K')}
       <p class="done-title">${title}</p>
       ${r.startedAt ? statsHtml([[fmtDur(s.el), race ? '完賽時間' : '總時間'], [s.dist.toFixed(2), '公里'], [fmtPace(s.pace), '平均配速']]) : ''}
-      <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。之後 OwnTracks 再送來的位置都不會被記錄。<br>${ICON('lightbulb')}記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
+      <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。手機裡還沒送出的位置會陸續補上（距離可能再增加一點）；按結束之後的位置不會被記錄。<br>${ICON('lightbulb')}記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
       ${r.startedAt ? '<div class="row btns"><button class="btn primary big" type="button" data-act="shareResult">分享成績</button></div>' : ''}
       <div class="redo redo-row"><button class="linkbtn" type="button" data-act="resume">按錯了，恢復分享</button><span aria-hidden="true">｜</span><button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
     </section>`;
@@ -456,8 +463,11 @@
     else if (act === 'resume') changeState('resume', b);
     else if (act === 'startedAsk') startedSheet();
     else if (act === 'start') changeState('start', b);
-    else if (act === 'new') { prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0); }
-    else if (act === 'last') openLast(b);
+    else if (act === 'new') {
+      // 已結束／已取消 → 全新空白表單；還沒開始（修改設定）→ 保留剛填的內容方便修改
+      if (S.runner && (S.runner.state === 'finished' || S.runner.state === 'cancelled')) forgetMe();
+      prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0);
+    }
     else if (act === 'shareResult') {
       const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
       share({ title: r.name + ' 的成績', text: r.name + (c ? ' 完成 ' + courseLabel(c) + '！成績 ' : ' 跑完了！時間 ') + fmtDur(s.el) + '，' + s.dist.toFixed(2) + ' km，平均配速 ' + fmtPace(s.pace) + '/km', url: viewerUrl(S.me.id) });
@@ -573,7 +583,7 @@
   }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { stopPoll(); return; }
-    if (S.view === 'home' && S.runner && S.runner.state !== 'finished' && S.runner.state !== 'cancelled') startPoll(10000);
+    if (S.view === 'home' && S.runner && pollMs(S.runner)) startPoll(pollMs(S.runner));
     if (S.view === 'form' && S.registered) startPoll(4000);
   });
 
@@ -597,32 +607,20 @@
     }
     return true;
   }
-  // 選角畫面上方的「查看上次 ›」：回到上次（已結束）的分享，可分享成績或恢復分享
-  async function openLast(btn) {
-    btn.disabled = true; btn.textContent = '載入中…';
-    try {
-      if (await loadLast()) {
-        if (S.runner.state === 'ready') { S.me.ended = false; save(); S.registered = true; renderForm(); return; }
-        renderHome(); scrollTo(0, 0); return;
-      }
-      // 後端已刪除（結束超過 3 天）：不再提示
-      S.me.ended = false; S.me.id = ''; S.me.token = ''; save();
-      toast('上次的分享已過期刪除'); renderForm();
-    } catch (e) { showErr('連線失敗，請確認網路後再試'); btn.disabled = false; btn.textContent = '查看上次 ›'; }
-  }
-
   /* ───── 啟動 ───── */
   (async function init() {
     if (location.protocol === 'file:') showErr('請用網址開啟本頁（直接開啟本機檔案時無法連線）');
+    // 上次的分享已結束：全部忘掉，直接顯示空白的選角畫面（不必等後端）
+    if (S.me && (S.me.ended || !S.me.id || !S.me.token)) forgetMe();
     try { S.courses = await loadCourses(); } catch (e) { S.courses = []; }
     prefillForm();
-    // 上次的分享已結束：直接顯示選角畫面，不必等後端（要看上次的成績再點上方提示）
-    if (S.me && S.me.id && S.me.token && !S.me.ended) {
+    if (S.me) {
       try {
         if (await loadLast()) {
           if (S.runner.state === 'ready') { S.registered = true; renderForm(); return; }
           renderHome(); return;
         }
+        forgetMe(); prefillForm(); // 後端已刪除（結束超過 3 天）
       } catch (e) { showErr('連線失敗，請確認網路後重新整理'); }
     }
     renderForm();

@@ -31,8 +31,9 @@ const RUN_TEXT = ['id', 'name', 'avatar', 'avatar_img', 'mode', 'course_id', 'co
 const LOG_TEXT = ['rid'];
 
 const KEEP_MS = 3 * 86400e3;        // 分享結束後保留 3 天
-const IDLE_END_MS = 2 * 3600e3;     // 2 小時沒有新位置 → 自動結束
+const IDLE_END_MS = 15 * 60e3;      // 15 分鐘沒收到新位置 → 自動結束（Move 模式站著不動也會每 10 秒回報，所以等紅燈不會觸發）
 const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 → 12 小時後結束
+const STALE_MS = 10 * 60e3;         // 比這次分享建立時間還早 10 分鐘以上的點＝手機佇列裡的舊資料，直接丟掉
 const GUN_EARLY_MS = 30 * 60e3;     // 鳴槍前 30 分鐘以前的移動不算起跑
 const NEAR_START_M = 120;           // 起跑線附近
 const LEAVE_START_M = 300;          // 離開起跑線這麼遠 → 判定已起跑
@@ -122,9 +123,10 @@ function register_(b) {
     if (r && (r.state === 'waiting' || r.state === 'running')) {
       return { ok: true, id: id, token: r.token, resumed: true, runner: public_(r) }; // 分享進行中 → 直接接續，賽道不變
     }
-    if (!r) r = { id: id, token: randomToken_(), sess: 0, created: now, _row: 0 };
+    if (!r) r = { id: id, token: randomToken_(), sess: 0, _row: 0 };
     blankSession_(r);
     r.sess = (Number(r.sess) || 0) + 1;
+    r.created = now; // 這次分享（session）的建立時間：更早的舊點不收（見 ownTracks_）
     r.name = name; r.avatar = avatar; r.avatar_img = avatarImg;
     r.mode = course ? 'race' : 'free';
     const cv = course || {};
@@ -185,20 +187,24 @@ function ownTracks_(id, token, body) {
     const r = findRunner_(id);
     if (!r || token !== r.token) return;
     const now = Date.now();
-    // 以這批最新一點的時間判斷逾時：手機斷訊後補傳的舊點不會讓分享被誤判結束
-    const newest = locs.reduce(function (m, q) { return Math.max(m, q.ts); }, 0);
-    checkTimeout_(r, Math.min(now, newest || now));
-    if (r.state === 'finished' || r.state === 'cancelled') { saveIfDirty_(r); return; } // 已停止分享：不再記錄
+    // 收到資料＝手機還活著，這裡不做逾時判斷（斷訊很久後補傳也不會被誤判結束）；逾時交給讀取與每日清理
+    if (r.state === 'cancelled') return;
+    // 已結束：只補收「開始～結束之間」晚到的點（手機佇列塞車時，按結束後才送到），不再推進狀態
+    const late = r.state === 'finished';
+    const lo = late ? Number(r.started_at) || Infinity : (Number(r.created) || 0) - STALE_MS;
+    const hi = late ? Number(r.finished_at) || 0 : Infinity;
+    const use = locs.filter(function (q) { return q.ts >= lo && q.ts <= hi; });
+    if (!use.length) return;
 
     const cache = CacheService.getScriptCache();
-    const keys = locs.map(function (q) { return 'ts_' + id + '_' + r.sess + '_' + q.ts; });
-    const seen = keys.length ? cache.getAll(keys) : {};
+    const keys = use.map(function (q) { return 'ts_' + id + '_' + r.sess + '_' + q.ts; });
+    const seen = cache.getAll(keys);
     const rows = [], fresh = {};
-    locs.forEach(function (q, i) {
+    use.forEach(function (q, i) {
       if (seen[keys[i]] || fresh[keys[i]]) return;
       fresh[keys[i]] = '1';
       rows.push([new Date(now), id, r.sess, q.ts, q.lat, q.lon, q.alt, q.spd, q.acc, q.batt]);
-      step_(r, q);
+      if (!late) step_(r, q);
     });
     if (rows.length) {
       const sh = sheet_(LOG_SHEET, LOG_HEADERS);
@@ -254,11 +260,15 @@ function startRun_(r, t, q) {
   } else { r.dist_ts = ''; r.dist_lat = ''; r.dist_lon = ''; r.run_dist = 0; }
 }
 
-/** 太久沒有新位置 → 自動結束分享 */
+/** 太久沒有新位置 → 自動結束分享。
+ *  「多久沒動」看後端最後一次收到資料／狀態變更的時間（updated），不只看定位本身的時間：
+ *  手機佇列補傳的舊點時間很早，但只要還在送就代表手機活著，不應該被判定結束。 */
 function checkTimeout_(r, now) {
   if (r.state !== 'waiting' && r.state !== 'running') return;
-  if (r.last_ts ? now - r.last_ts > IDLE_END_MS : now - r.updated > READY_EXPIRE_MS) {
-    r.state = 'finished'; r.finished_at = r.last_ts || r.updated; r.reason = 'timeout'; r.updated = now; r._dirty = true;
+  const alive = Math.max(Number(r.last_ts) || 0, Number(r.updated) || 0);
+  if (r.last_ts ? now - alive > IDLE_END_MS : now - r.updated > READY_EXPIRE_MS) {
+    r.state = 'finished'; r.reason = 'timeout'; r.updated = now; r._dirty = true;
+    r.finished_at = Math.max(Number(r.last_ts) || 0, Number(r.started_at) || 0) || alive;
   }
 }
 

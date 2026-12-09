@@ -111,6 +111,46 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   g = await get('?r=' + id + '&after=1');
   check('進行中的跑者保留、epoch 增加', g.ok && g.epoch >= 2, g.epoch);
 
+  console.log('7. 手機佇列塞車（12/8、12/9 實測問題）');
+  // 7a. 新分享收到前一晚的舊點：不記錄、不觸發自動結束
+  const q = await post('', { action: 'register', name: '上班走走', birthday: '2000-01-01', avatar: 'cat', course: null });
+  await post('', { action: 'start', id: q.id, token: q.token });
+  await sim({ u: q.id, t: q.token, file: 'tpe2026_42k.gpx', to: 2000, end: Date.now() - 13 * 3600e3, stale: 1 });
+  g = await get('?r=' + q.id + '&after=1');
+  check('13 小時前的舊點被丟掉（不寫入、lastTs 不變）', g.points.length === 0 && !g.runner.lastTs, { n: g.points.length, lastTs: g.runner.lastTs });
+  check('收到舊點後仍是 running（不會被判定 2 小時沒動）', g.runner.state === 'running', g.runner);
+  await sim({ u: q.id, t: q.token, file: 'tpe2026_42k.gpx', to: 500, stale: 1 });
+  g = await get('?r=' + q.id + '&after=1');
+  check('之後的新點正常寫入', g.points.length > 0 && g.runner.state === 'running', g.points.length);
+  // 7b. 逾時結束 → 恢復分享：不會馬上又被判定逾時
+  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 3 * 3600e3);
+  check('3 小時沒動 → timeout', (await get('?r=' + q.id)).runner.reason === 'timeout');
+  const rsm = await post('', { action: 'resume', id: q.id, token: q.token });
+  g = await get('?r=' + q.id);
+  check('恢復分享後維持 running（不會立刻又結束）', rsm.runner.state === 'running' && g.runner.state === 'running', g.runner);
+  // 7b'. 逾時門檻 15 分鐘：10 分鐘沒資料不結束，再過 6 分鐘（共 16 分鐘）才結束
+  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 10 * 60e3);
+  check('10 分鐘沒新位置 → 仍是 running', (await get('?r=' + q.id)).runner.state === 'running');
+  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 6 * 60e3);
+  g = await get('?r=' + q.id);
+  check('16 分鐘沒新位置 → timeout', g.runner.state === 'finished' && g.runner.reason === 'timeout', g.runner);
+  // 7c. 按結束之後才送到的點：開始～結束之間的補收，結束之後的不收
+  const L = await post('', { action: 'register', name: '晚到測試', birthday: '2000-01-02', avatar: 'cat', course: null });
+  const ls = await post('', { action: 'start', id: L.id, token: L.token });
+  await new Promise((ok) => setTimeout(ok, 1500));
+  const lf = await post('', { action: 'finish', id: L.id, token: L.token });
+  const t1 = ls.runner.startedAt, t2 = lf.runner.finishedAt;
+  const loc = (ts, dlat) => ({ _type: 'location', tst: ts, lat: 25.03 + dlat, lon: 121.56, acc: 5, batt: 80 });
+  await post('?u=' + L.id + '&t=' + L.token, [loc(t1 + 300, 0), loc(t2 - 300, 0.0001), loc(t2 + 5000, 0.0002)]);
+  g = await get('?r=' + L.id + '&after=1');
+  check('結束後才送到、但在開始～結束之間的點 → 補收', g.points.length === 2, g.points.map((p) => p.ts - t1));
+  check('補收不改變狀態（仍是 finished、manual）', g.runner.state === 'finished' && g.runner.reason === 'manual', g.runner);
+  const xc = await post('', { action: 'register', name: '取消測試', birthday: '2000-01-03', avatar: 'cat', course: null });
+  await post('', { action: 'start', id: xc.id, token: xc.token });
+  await post('', { action: 'cancel', id: xc.id, token: xc.token });
+  await post('?u=' + xc.id + '&t=' + xc.token, [loc(Date.now() - 500, 0)]);
+  check('已取消的分享不補收', (await get('?r=' + xc.id + '&after=1')).points.length === 0);
+
   console.log(fails ? '\n✗ ' + fails + ' 項失敗' : '\n全部通過');
   process.exit(fails ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
