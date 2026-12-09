@@ -138,9 +138,15 @@
     const kx = Math.cos((line[0] ? line[0].lat : 25) * Math.PI / 180);
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
     line.forEach((p) => { x0 = Math.min(x0, p.lon * kx); x1 = Math.max(x1, p.lon * kx); y0 = Math.min(y0, p.lat); y1 = Math.max(y1, p.lat); });
-    const MIN = 0.002; // 至少約 200 公尺見方，原地繞小圈也不會被放到超大
-    if (x1 - x0 < MIN) { const c = (x0 + x1) / 2; x0 = c - MIN / 2; x1 = c + MIN / 2; }
-    if (y1 - y0 < MIN) { const c = (y0 + y1) / 2; y0 = c - MIN / 2; y1 = c + MIN / 2; }
+    // 原地繞小圈不要被放到超大：長邊至少約 200 公尺（只看長邊；兩邊各自撐開的話，
+    // 東西向的扁長路線會被撐成最高的框，路線擠在上半部 → 12/9 實測）
+    const MIN = 0.002;
+    const grow = (a, b, n) => { const c = (a + b) / 2; return [c - n / 2, c + n / 2]; };
+    const big = Math.max(x1 - x0, y1 - y0);
+    if (big < 1e-6) { [x0, x1] = grow(x0, x1, MIN); [y0, y1] = grow(y0, y1, MIN); } // 只有一個點
+    else if (big < MIN) { const k = MIN / big; [x0, x1] = grow(x0, x1, (x1 - x0) * k); [y0, y1] = grow(y0, y1, (y1 - y0) * k); } // 等比例放大到長邊＝MIN
+    if (x1 - x0 < 1e-6) [x0, x1] = grow(x0, x1, 1e-6); // 完全南北或東西一直線：避免除以 0
+    if (y1 - y0 < 1e-6) [y0, y1] = grow(y0, y1, 1e-6);
     const fitS = (MAP_W - 2 * PAD) / (x1 - x0);
     const MAPH = Math.round(Math.max(150, Math.min(262, (y1 - y0) * fitS + PAD + PADB)));
     const s = Math.min((MAP_W - 2 * PAD) / (x1 - x0), (MAPH - PAD - PADB) / (y1 - y0));

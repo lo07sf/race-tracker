@@ -243,12 +243,13 @@
         <li>回到 OwnTracks 主畫面，切到 <b>Move</b> 模式</li>
       </ol>
       <input type="text" readonly value="${esc(masked)}" aria-label="專屬追蹤連結（已隱藏金鑰）">
-      <div class="row btns"><button class="btn primary" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" id="otOne" href="${esc(ownTracksConfigUrl(me.id, me.token))}">${ICON('zap')}一鍵設定</a></div>
+      <div class="row btns"><button class="btn primary" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" id="otOne" href="${esc(ownTracksConfigUrl(me.id, me.token, me.sess))}">${ICON('zap')}一鍵設定</a></div>
       <p class="muted small warn-line" style="margin:6px 0 0">${ICON('triangle-alert')}這是你的個人金鑰，不要分享給別人</p>
       <div class="conn" id="conn"></div>
     </section>
-    <button class="btn primary big" type="button" id="startBtn">開始</button>`;
-    $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token))) ? '已複製專屬連結' : '複製失敗，請長按選取');
+    <button class="btn primary big" type="button" id="startBtn" disabled>開始</button>
+    <p class="muted small start-note" id="startNote">收到第一筆定位後才能按開始</p>`;
+    $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token, me.sess))) ? '已複製專屬連結' : '複製失敗，請長按選取');
     $('startBtn').onclick = (e) => doStart(e.currentTarget);
     renderConn();
     startPoll(4000);
@@ -258,7 +259,21 @@
     const r = S.runner;
     el.innerHTML = r && r.lastTs
       ? statusPill('live', '已收到第一筆定位') + '<span class="muted small">OwnTracks 設定成功・' + fmtAgo((Date.now() - r.lastTs) / 1000) + '</span>'
-      : statusPill('lag', '尚未收到定位') + '<span class="muted small">設定好 OwnTracks 後，這裡會自動變成綠色</span>';
+      : statusPill('lag', '尚未收到定位') + '<span class="muted small">設定好 OwnTracks 後，這裡會自動變成綠色</span>' + otHint();
+    // 沒收到定位不能開始（12/9 實測：OwnTracks 沒在送點時按開始，朋友只會看到空白地圖）
+    const ok = !!(r && r.lastTs), b = $('startBtn'), n = $('startNote');
+    if (b && !b.classList.contains('busy')) b.disabled = !ok;
+    if (n) n.hidden = ok;
+  }
+  // 建立分享後超過 30 秒還沒收到第一筆定位 → 教跑者自己排除
+  const OT_HINT_MS = 30e3;
+  function otHint() {
+    const me = S.me, r = S.runner;
+    if (!me || !me.regAt || (r && r.lastTs) || Date.now() - me.regAt < OT_HINT_MS) return '';
+    return `<div class="ot-hint">${ICON('triangle-alert')}<div><b>還沒收到定位？依序試試：</b><ol>
+      <li>打開 OwnTracks，確認右上角是 <b>Move</b> 模式</li>
+      <li>在 OwnTracks 主畫面按上方的「上傳／回報位置」按鈕，手動送一次</li>
+      <li>還是不行：回來再按一次「一鍵設定」並匯入</li></ol></div></div>`;
   }
 
   async function doRegister(btn) {
@@ -274,7 +289,7 @@
     if (!j) return;
     if (!j.ok) { const e = $('formErr'); e.textContent = errText(j.error); e.hidden = false; return; }
     showErr('');
-    S.me = { id: j.id, token: j.token, name: j.runner.name, birthday: f.birthday, avatar: f.avatar, avatarImg: f.avatar === 'selfie' ? f.avatarImg : '', courseId: f.courseId };
+    S.me = { id: j.id, token: j.token, sess: j.runner.sess, regAt: Date.now(), name: j.runner.name, birthday: f.birthday, avatar: f.avatar, avatarImg: f.avatar === 'selfie' ? f.avatarImg : '', courseId: f.courseId };
     save();
     S.runner = j.runner;
     if (j.resumed) { toast('你有進行中的分享，已直接接續'); renderHome(); return; }
@@ -283,6 +298,7 @@
     $('formBottom').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   async function doStart(btn) {
+    if (!(S.runner && S.runner.lastTs)) { toast('還沒收到定位，請先完成 OwnTracks 設定'); return; }
     const j = await busy(btn, () => apiPost({ action: 'start', id: S.me.id, token: S.me.token }));
     if (!j) return;
     if (!j.ok) { showErr(errText(j.error)); return; }
@@ -330,8 +346,9 @@
       <h2>② OwnTracks <span class="pill" id="otPill"></span></h2>
       <details style="font-size:14px"><summary class="muted">查看我的專屬連結</summary>
         <input type="text" readonly value="${esc(trackUrl(me.id, '').replace(/t=$/, 't=••••••'))}" style="margin-top:8px">
-        <div class="row btns"><button class="btn" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" href="${esc(ownTracksConfigUrl(me.id, me.token))}">${ICON('zap')}一鍵設定</a></div>
+        <div class="row btns"><button class="btn" type="button" id="copyTrack">${ICON('copy')}複製連結</button><a class="btn" href="${esc(ownTracksConfigUrl(me.id, me.token, me.sess))}">${ICON('zap')}一鍵設定</a></div>
       </details>
+      <div id="otHint">${otHint()}</div>
     </section>`}
     ${ended ? '' : `<section class="card">
       <h2>${r.mode === 'free' ? '出發前檢查' : '比賽當天檢查'}</h2>
@@ -355,7 +372,7 @@
     $('shareV').onclick = () => share({ title: r.name + '的即時位置', text: '來看' + r.name + '的即時位置！', url: vurl });
     $('copyV').onclick = async () => toast((await copyText(vurl)) ? '已複製觀看連結' : '複製失敗，請長按選取');
     // 分享結束後不顯示 OwnTracks 卡片（用不到了），所以按鈕可能不存在
-    if ($('copyTrack')) $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token))) ? '已複製專屬連結' : '複製失敗');
+    if ($('copyTrack')) $('copyTrack').onclick = async () => toast((await copyText(trackUrl(me.id, me.token, me.sess))) ? '已複製專屬連結' : '複製失敗');
     renderRaceCard();
     startPoll(pollMs(r));
   }
@@ -377,9 +394,12 @@
     // 與觀看頁同一套算法；位置點還沒抓到時先用伺服器的粗估
     const km = T.dist != null ? T.dist / 1000 : (r.runDist != null ? r.runDist / 1000 : 0);
     const dist = T.dist == null && r.state === 'finished' && r.reason === 'auto' && r.course ? r.course.official_m / 1000 : km;
-    return { el, dist, pace: dist > 0.05 && el ? el / 1000 / dist : null };
+    // 配速跟觀看頁同一套（自由跑只算移動時間）；位置點還沒抓到時先用總時間粗估
+    const ps = T.pts && T.pts.length > 1 ? RT.paceStats(r, T.pts).avgPace : null;
+    return { el, dist, pace: ps != null ? ps : dist > 0.05 && el ? el / 1000 / dist : null };
   }
   function liveText(r) {
+    if (S.waking) return ['idle', '更新中…'];
     const age = r.lastTs ? (Date.now() - r.lastTs) / 1000 : Infinity;
     if (age < 90) return ['live', (r.state === 'waiting' ? 'GPS 已連線・' : '即時・') + fmtAgo(age)];
     if (age < 600) return ['lag', '訊號延遲・' + fmtAgo(age)];
@@ -437,8 +457,8 @@
     } else { // ready：按了繼續但還沒按開始（例如重新整理頁面）
       h = `<section class="card race wait-c">
       <div class="race-top"><b>尚未開始</b>${statusPill(ls, lt)}</div>
-      <p class="auto-note" style="margin-top:0">OwnTracks 設定好後按「開始」。</p>
-      <button class="btn primary big" type="button" data-act="start">開始</button>
+      <p class="auto-note" style="margin-top:0">${r.lastTs ? 'OwnTracks 設定好了，可以按「開始」。' : '收到第一筆定位後才能按「開始」。'}</p>
+      <button class="btn primary big" type="button" data-act="start"${r.lastTs ? '' : ' disabled'}>開始</button>
       <div class="redo"><button class="linkbtn" type="button" data-act="new">修改設定</button></div>
     </section>`;
       see = statusPill(ls, lt) + '朋友目前會看到「尚未開始」';
@@ -454,7 +474,17 @@
   }
 
   /* ───── 動作 ───── */
-  root.addEventListener('click', (e) => {
+  // 立刻向後端抓最新資料並重算距離（按鈕顯示忙碌）；失敗回傳 false
+  async function refreshNow(btn) {
+    if (btn.disabled) return false;
+    const j = await busy(btn, () => fetchRunner());
+    if (!j || !j.ok) { if (j) showErr(errText(j.error)); return false; }
+    S.runner = j.runner;
+    await updateDist(j.runner);
+    renderRaceCard(true);
+    return true;
+  }
+  root.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
@@ -462,18 +492,21 @@
     else if (act === 'redo') redoSheet();
     else if (act === 'resume') changeState('resume', b);
     else if (act === 'startedAsk') startedSheet();
-    else if (act === 'start') changeState('start', b);
+    else if (act === 'start') { if (!S.runner.lastTs) { toast('還沒收到定位，請先完成 OwnTracks 設定'); return; } changeState('start', b); }
     else if (act === 'new') {
       // 已結束／已取消 → 全新空白表單；還沒開始（修改設定）→ 保留剛填的內容方便修改
       if (S.runner && (S.runner.state === 'finished' || S.runner.state === 'cancelled')) forgetMe();
       prefillForm(); S.registered = false; renderForm(); scrollTo(0, 0);
     }
     else if (act === 'shareImage') {
+      // 先抓最新的點：結束後每 30 秒才更新，剛按完結束時最後幾點可能還沒抓到（12/9 實測距離少 0.01）
+      if (!(await refreshNow(b))) return;
       const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
       if (!T.pts || T.pts.length < 2) { toast('位置資料還在載入，請稍候再試'); return; }
       RT.openShareImage({ runner: r, pts: T.pts, course: r.mode === 'race' ? T.geo : null, title: c ? courseLabel(c) : '', distKm: s.dist, elapsedMs: s.el, avgPace: s.pace });
     }
     else if (act === 'shareResult') {
+      if (!(await refreshNow(b))) return;
       const r = S.runner, s = stats(r), c = r.course ? courseById(r.course.id) : null;
       share({ title: r.name + ' 的成績', text: r.name + (c ? ' 完成 ' + courseLabel(c) + '！成績 ' : ' 跑完了！時間 ') + fmtDur(s.el) + '，' + s.dist.toFixed(2) + ' km，平均配速 ' + fmtPace(s.pace) + '/km', url: viewerUrl(S.me.id) });
     }
@@ -564,23 +597,25 @@
 
   /* ───── 輪詢 ───── */
   function stopPoll() { clearTimeout(S.pollT); S.pollT = null; }
-  function startPoll(ms) {
+  function startPoll(ms, now) {
     stopPoll();
     if (!ms || !S.me) return;
     const tick = async () => {
       try {
         const j = S.view === 'home' ? await fetchRunner() : await apiGet({ r: S.me.id, meta: 1 });
         if (j.ok) {
+          S.waking = false;
           const prev = S.runner && S.runner.state;
           S.runner = j.runner;
           if (S.view === 'home') await updateDist(j.runner);
           if (S.view === 'form') renderConn();
-          else if (S.view === 'home') { if (prev !== j.runner.state) { renderHome(); return; } renderRaceCard(true); const op = $('otPill'); if (op) op.innerHTML = j.runner.lastTs ? ICON('check') + '已收到定位' : '尚未收到定位'; }
+          else if (S.view === 'home') { if (prev !== j.runner.state) { renderHome(); return; } renderRaceCard(true); const op = $('otPill'); if (op) op.innerHTML = j.runner.lastTs ? ICON('check') + '已收到定位' : '尚未收到定位'; const oh = $('otHint'); if (oh) oh.innerHTML = otHint(); }
         }
       } catch (e) { /* 下次再試 */ }
+      S.waking = false; // 抓失敗也不要一直停在「更新中…」，改回依最後定位時間顯示
       if (!document.hidden) S.pollT = setTimeout(tick, ms);
     };
-    S.pollT = setTimeout(tick, S.view === 'home' ? ms : 1500);
+    S.pollT = setTimeout(tick, now ? 0 : S.view === 'home' ? ms : 1500);
   }
   // 每秒更新計時
   setInterval(() => {
@@ -589,8 +624,9 @@
   }, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { stopPoll(); return; }
-    if (S.view === 'home' && S.runner && pollMs(S.runner)) startPoll(pollMs(S.runner));
-    if (S.view === 'form' && S.registered) startPoll(4000);
+    // 螢幕關掉期間頁面是暫停的：回來時畫面上是舊資料 → 立刻重抓，抓到前顯示「更新中…」而不是誤導的「訊號延遲」
+    if (S.view === 'home' && S.runner && pollMs(S.runner)) { S.waking = true; renderRaceCard(true); startPoll(pollMs(S.runner), true); }
+    if (S.view === 'form' && S.registered) startPoll(4000, true);
   });
 
   function prefillForm() {

@@ -12,7 +12,6 @@
 
   const POLL_MS = Math.max(5, C.POLL_SEC || 10) * 1000;
   const LIVE_SEC = 90, STALE_SEC = 600;
-  const MOVING_MS = 0.6;  // 低於這個速度（約 28 分/公里）視為停下（等紅燈、補給）
 
   const $ = (id) => document.getElementById(id);
   const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -49,13 +48,8 @@
     if (!out.length) return { latest, batt, pts: [] };
 
     const t0 = r.startedAt, last = out[out.length - 1];
-    let movingMs = 0;
-    for (let i = 1; i < out.length; i++) {
-      const dt = out[i].ts - out[i - 1].ts;
-      if (dt > 0 && dt < 120e3 && (out[i].d - out[i - 1].d) / (dt / 1000) >= MOVING_MS) movingMs += dt;
-    }
+    const { movingMs, avgPace } = window.RT.paceStats(r, out);
     const totalMs = (r.finishedAt || last.ts) - t0;
-    const avgPace = last.d > 50 ? ((r.mode === 'free' ? movingMs : last.ts - t0) / 1000) / (last.d / 1000) : null;
 
     function paceAt(i, win) {
       const p = out[i];
@@ -533,7 +527,6 @@
       $('progressPct').textContent = pct.toFixed(0) + '%';
       $('remain').textContent = kind === 'doneRace' ? '全程 ' + (c.total / 1000).toFixed(3).replace(/0+$/, '') + ' km' : '剩 ' + ((c.total - done) / 1000).toFixed(2) + ' km';
     }
-    $('shareImgBtn').hidden = !((kind === 'doneRace' || kind === 'doneFree') && d && d.pts && d.pts.length > 1);
     if (kind === 'doneRace' || kind === 'doneFree') {
       const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 15 分鐘沒有新位置，自動結束' }[r.reason] || '';
       $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
@@ -703,13 +696,6 @@
   /* ───────── 啟動 ───────── */
   $('pollSec').textContent = Math.round(POLL_MS / 1000);
   $('demoBanner').hidden = !DEMO;
-  $('shareImgBtn').innerHTML = ICON('image') + '產生成績圖片';
-  $('shareImgBtn').onclick = () => {
-    const r = state.runner, d = state.d;
-    if (!r || !d || !d.pts || d.pts.length < 2) return;
-    RT.openShareImage({ runner: r, pts: d.pts, course: r.mode === 'race' ? state.course : null, title: state.info ? courseLabel(state.info) : '',
-      distKm: d.last.d / 1000, elapsedMs: (r.finishedAt || d.last.ts) - r.startedAt, avgPace: d.avgPace });
-  };
   if (location.protocol === 'file:') { $('errBanner').innerHTML = '請用網址開啟本頁（直接開啟本機檔案時無法讀取資料）'; $('errBanner').hidden = false; }
   initMap();
   loadCache();

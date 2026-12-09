@@ -572,4 +572,10 @@ input[type=text][readonly]:focus { outline: none; }
 .share-prev { display: flex; justify-content: center; }
 .share-prev img { display: block; height: min(50vh, 440px); aspect-ratio: 9 / 16; object-fit: contain; border: 2.5px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transition: opacity .15s; }
 .sheet p.share-hint { margin: 8px 0 0; font-size: 13px; text-align: center; }
-.share-img-btn { margin-top: 12px; }
+.start-note { margin: 8px 0 0; text-align: center; }
+/* 設定頁：30 秒還沒收到定位的排除步驟 */
+.ot-hint { display: flex; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--om-1) 28%, var(--surface-1)); font-size: 14px; line-height: 1.5; text-align: left; }
+.ot-hint > .ic { flex: none; margin-top: 3px; color: var(--warning); }
+.ot-hint ol { margin: 4px 0 0; padding-left: 20px; }
+.ot-hint li + li { margin-top: 2px; }

@@ -117,6 +117,19 @@
     if (course && runner && runner.state === 'finished' && runner.reason === 'auto' && out.length) out[out.length - 1].d = course.total;
     return out;
   }
+  // 移動時間與平均配速（觀看頁、設定頁、成績圖片共用，數字才會一致）
+  // 自由跑只算移動中的時間（等紅燈、休息不拖慢配速）；比賽用經過時間（跟官方成績一樣）
+  const MOVING_MS = 0.6; // 低於這個速度（約 28 分/公里）視為停下
+  function paceStats(runner, out) {
+    let movingMs = 0;
+    for (let i = 1; i < out.length; i++) {
+      const dt = out[i].ts - out[i - 1].ts;
+      if (dt > 0 && dt < 120e3 && (out[i].d - out[i - 1].d) / (dt / 1000) >= MOVING_MS) movingMs += dt;
+    }
+    const last = out[out.length - 1], t0 = runner.startedAt;
+    const avgPace = last && last.d > 50 ? ((runner.mode === 'free' ? movingMs : last.ts - t0) / 1000) / (last.d / 1000) : null;
+    return { movingMs, avgPace };
+  }
 
   /* ───── 賽道清單 ───── */
   let coursesP = null;
@@ -249,11 +262,13 @@
   /* ───── 網址 ───── */
   function siteBase() { return location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, ''); }
   const viewerUrl = (id) => siteBase() + '?r=' + encodeURIComponent(id);
-  const trackUrl = (id, token) => C.EXEC_URL + '?u=' + encodeURIComponent(id) + '&t=' + encodeURIComponent(token);
+  // s＝第幾次分享：後端不讀它，只是讓每次分享的網址都不一樣。
+  // 12/9 實測：同名同生日重建分享 → 網址完全相同，重新匯入後 OwnTracks 遲遲不送點；換成新網址 10 秒內就送了
+  const trackUrl = (id, token, sess) => C.EXEC_URL + '?u=' + encodeURIComponent(id) + '&t=' + encodeURIComponent(token) + (sess ? '&s=' + encodeURIComponent(sess) : '');
   // OwnTracks 一鍵匯入設定（Android：owntracks:///config?inline=base64）
-  function ownTracksConfigUrl(id, token) {
+  function ownTracksConfigUrl(id, token, sess) {
     const cfg = {
-      _type: 'configuration', mode: 3, url: trackUrl(id, token), auth: false,
+      _type: 'configuration', mode: 3, url: trackUrl(id, token, sess), auth: false,
       deviceId: 'phone', tid: 'me', monitoring: 2,
       moveModeLocatorInterval: 10, locatorInterval: 10, locatorDisplacement: 0,
       // 「Limit max locator frequency」：沒開的話 Android 會 1～2 秒就給一點，後端（每點約 3 秒）消化不完、越積越多
@@ -273,7 +288,7 @@
   }
 
   window.RT = {
-    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, parseGPX, loadCourses, loadCourseGeo, courseLabel,
+    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, paceStats, parseGPX, loadCourses, loadCourseGeo, courseLabel,
     fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, finishBadge, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();
