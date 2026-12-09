@@ -151,6 +151,34 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   await post('?u=' + xc.id + '&t=' + xc.token, [loc(Date.now() - 500, 0)]);
   check('已取消的分享不補收', (await get('?r=' + xc.id + '&after=1')).points.length === 0);
 
+  console.log('7d. 逾時後又收到新位置 → 自動恢復');
+  const A = await post('', { action: 'register', name: '自動恢復', birthday: '2000-01-04', avatar: 'cat', course: null });
+  await post('', { action: 'start', id: A.id, token: A.token });
+  await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() - 1000, 0)]);
+  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 20 * 60e3);
+  check('20 分鐘沒資料 → timeout', (await get('?r=' + A.id)).runner.reason === 'timeout');
+  // /mock/age 只把 updated、last_ts 往回推，started_at 沒動 → 新位置要確定晚於 finished_at（＝started_at）
+  await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 2000, 0.001)]);
+  g = await get('?r=' + A.id + '&after=1');
+  check('又收到新位置 → 自動恢復 running', g.runner.state === 'running' && !g.runner.finishedAt && !g.runner.reason, g.runner);
+  check('恢復後新位置有寫入', g.points.some((p) => p.lat > 25.0305), g.points.length);
+  // 手動結束的不會被新位置叫回來（7c 的 L 已手動結束；它的「結束後」點在上面已被拒收）
+  check('手動結束 → 新位置不會自動恢復', (await get('?r=' + L.id)).runner.state === 'finished');
+  // 逾時超過 2 小時才送來的新位置 → 不恢復
+  await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 100, 0)]);
+  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 20 * 60e3);
+  check('再次逾時', (await get('?r=' + A.id)).runner.reason === 'timeout');
+  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 3 * 3600e3);
+  await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 5000, 0.002)]); // 確定晚於 finished_at，只靠 2 小時限制擋下
+  check('逾時已超過 2 小時 → 不自動恢復', (await get('?r=' + A.id)).runner.state === 'finished');
+
+  console.log('7e. 公式注入');
+  for (const nm of ['=N2', '+1', '-1', '@x', ' =1+1']) {
+    check('名字「' + nm + '」→ bad_name_char', (await post('', { action: 'register', name: nm, birthday: '1990-01-01' })).error === 'bad_name_char');
+  }
+  check('名字中間有 = 可以（A=B）', (await post('', { action: 'register', name: 'A=B', birthday: '1990-01-01' })).ok);
+  check('賽道 id 不是英數底線 → bad_course', (await post('', { action: 'register', name: 'X1', birthday: '1990-01-01', course: course('=N2', S, F, 42195, Date.now()) })).error === 'bad_course');
+
   console.log('8. 保留 12 小時');
   await fetch(BASE + '/mock/age?id=' + L.id + '&ms=' + 6 * 3600e3);
   await fetch(BASE + '/mock/purge');

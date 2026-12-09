@@ -33,7 +33,9 @@ const LOG_TEXT = ['rid'];
 const KEEP_MS = 12 * 3600e3;        // 分享結束後保留 12 小時（每天 04:00 清理，實際在滿 12 小時後的下一次清理刪除）
 const IDLE_END_MS = 15 * 60e3;      // 15 分鐘沒收到新位置 → 自動結束（Move 模式站著不動也會每 10 秒回報，所以等紅燈不會觸發）
 const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 → 12 小時後結束
-const STALE_MS = 10 * 60e3;         // 比這次分享建立時間還早 10 分鐘以上的點＝手機佇列裡的舊資料，直接丟掉
+const AUTO_RESUME_MS = 2 * 3600e3;  // 因逾時被結束後，這段時間內又收到新位置 → 自動恢復分享（比賽日網路塞住的保險）
+const FORMULA_RE = /^[=+\-@]/;      // 試算表公式開頭字元：使用者輸入的文字不能以這些開頭
+const STALE_MS = 10 * 60e3;        // 比這次分享建立時間還早 10 分鐘以上的點＝手機佇列裡的舊資料，直接丟掉
 const GUN_EARLY_MS = 30 * 60e3;     // 鳴槍前 30 分鐘以前的移動不算起跑
 const NEAR_START_M = 120;           // 起跑線附近
 const LEAVE_START_M = 300;          // 離開起跑線這麼遠 → 判定已起跑
@@ -92,6 +94,8 @@ function register_(b) {
   const name = String(b.name || '').replace(/\s+/g, ' ').trim().normalize('NFC');
   const bday = String(b.birthday || '');
   if (!name || name.length > 20) return { ok: false, error: 'bad_name' };
+  // 試算表會把 = + - @ 開頭的文字當公式執行（例如 =N2 可讀到別人的金鑰）→ 一律拒絕
+  if (FORMULA_RE.test(name)) return { ok: false, error: 'bad_name_char' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(bday) || isNaN(Date.parse(bday)) || Date.parse(bday) > Date.now() || bday < '1900-01-01') {
     return { ok: false, error: 'bad_birthday' };
   }
@@ -106,8 +110,9 @@ function register_(b) {
   const c = b.course;
   let course = null;
   if (c && c.id) {
+    if (!/^[a-z0-9_]{1,40}$/.test(String(c.id))) return { ok: false, error: 'bad_course' }; // 例：tpe2026_42k
     course = {
-      id: String(c.id).slice(0, 40), label: String(c.label || '').slice(0, 60),
+      id: String(c.id), label: String(c.label || '').slice(0, 60).replace(/^[=+\-@\s]+/, ''),
       start_lat: num_(c.start && c.start[0]), start_lon: num_(c.start && c.start[1]),
       finish_lat: num_(c.finish && c.finish[0]), finish_lon: num_(c.finish && c.finish[1]),
       official_m: num_(c.official_m), gun: num_(c.gun)
@@ -189,6 +194,12 @@ function ownTracks_(id, token, body) {
     const now = Date.now();
     // 收到資料＝手機還活著，這裡不做逾時判斷（斷訊很久後補傳也不會被誤判結束）；逾時交給讀取與每日清理
     if (r.state === 'cancelled') return;
+    // 因「太久沒收到位置」被自動結束，但手機又送來結束之後的新位置 → 其實還在跑（例如起跑區網路塞住），自動恢復分享
+    // （跑者自己按結束、抵達終點的自動完賽不恢復；逾時超過 AUTO_RESUME_MS 也不恢復，避免隔天開 OwnTracks 把舊分享叫回來）
+    if (r.state === 'finished' && r.reason === 'timeout' && now - (Number(r.updated) || 0) < AUTO_RESUME_MS &&
+        locs.some(function (q) { return q.ts > (Number(r.finished_at) || 0); })) {
+      r.state = r.started_at ? 'running' : 'waiting'; r.finished_at = ''; r.reason = ''; r._dirty = true;
+    }
     // 已結束：只補收「開始～結束之間」晚到的點（手機佇列塞車時，按結束後才送到），不再推進狀態
     const late = r.state === 'finished';
     const lo = late ? Number(r.started_at) || Infinity : (Number(r.created) || 0) - STALE_MS;
