@@ -625,7 +625,7 @@
       if (state.fatal === 'not_found') {
         state.runner = null;
         $('msgCard').hidden = false; $('msgIcon').innerHTML = ICON('search');
-        $('msgText').innerHTML = '<b>找不到這個分享</b><p>連結可能打錯，或分享已結束超過 3 天、資料已刪除。</p>';
+        $('msgText').innerHTML = '<b>找不到這個分享</b><p>連結可能打錯，或分享已結束超過 12 小時、資料已刪除。</p>';
         ['waitCard', 'heroCard', 'tiles', 'eleCard', 'paceCard', 'splitsCard'].forEach((id) => { $(id).hidden = true; });
         $('updated').textContent = '';
       } else if (/EXEC_URL/.test(state.err)) { $('errBanner').textContent = state.err; $('errBanner').hidden = false; }

@@ -2,7 +2,7 @@
  * 路跑即時追蹤 — Google Sheet 後端（Apps Script Web App）
  *
  * 每位跑者以「名字＋生日」算出固定的跑者編號（HMAC，無法反推），並配一把個人金鑰 token。
- * 生日本身不儲存。一次分享＝一個 session；分享結束 3 天後連同位置紀錄自動刪除。
+ * 生日本身不儲存。一次分享＝一個 session；分享結束 12 小時後（每天 04:00 清理時）連同位置紀錄自動刪除。
  *
  * POST /exec?u=<id>&t=<token>          OwnTracks 回報位置（HTTP 模式）
  * POST /exec  body={action:'register', name, birthday, avatar, avatarImg, course}   建立／接續跑者
@@ -30,7 +30,7 @@ const NUM_FIELDS = ['start_lat', 'start_lon', 'finish_lat', 'finish_lon', 'offic
 const RUN_TEXT = ['id', 'name', 'avatar', 'avatar_img', 'mode', 'course_id', 'course_label', 'token', 'state', 'reason'];
 const LOG_TEXT = ['rid'];
 
-const KEEP_MS = 3 * 86400e3;        // 分享結束後保留 3 天
+const KEEP_MS = 12 * 3600e3;        // 分享結束後保留 12 小時（每天 04:00 清理，實際在滿 12 小時後的下一次清理刪除）
 const IDLE_END_MS = 15 * 60e3;      // 15 分鐘沒收到新位置 → 自動結束（Move 模式站著不動也會每 10 秒回報，所以等紅燈不會觸發）
 const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 → 12 小時後結束
 const STALE_MS = 10 * 60e3;         // 比這次分享建立時間還早 10 分鐘以上的點＝手機佇列裡的舊資料，直接丟掉

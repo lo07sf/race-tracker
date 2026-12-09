@@ -116,7 +116,7 @@
       <div id="formErr" class="err-line" hidden></div>
     </section>
     <div id="formBottom" style="display:grid;gap:12px"></div>
-    <p class="terms">你的位置只會分享給拿到觀看連結的人<br>賽後可隨時停止分享，資料在分享結束 3 天後刪除</p>
+    <p class="terms">你的位置只會分享給拿到觀看連結的人<br>賽後可隨時停止分享，資料在分享結束 12 小時後刪除</p>
     <p class="credit">角色圖示：<a href="https://openmoji.org/" target="_blank" rel="noopener">OpenMoji</a>（<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>）</p>
   </main>`;
     renderAvatars();
@@ -620,7 +620,7 @@
           if (S.runner.state === 'ready') { S.registered = true; renderForm(); return; }
           renderHome(); return;
         }
-        forgetMe(); prefillForm(); // 後端已刪除（結束超過 3 天）
+        forgetMe(); prefillForm(); // 後端已刪除（結束超過 12 小時）
       } catch (e) { showErr('連線失敗，請確認網路後重新整理'); }
     }
     renderForm();

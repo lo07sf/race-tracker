@@ -19,7 +19,7 @@
   }
   const ERR = {
     bad_name: '名字請填 1～20 個字', bad_birthday: '生日格式不正確', bad_avatar: '頭像格式不正確或檔案太大',
-    bad_course: '賽道資料不正確', unauthorized: '金鑰不符，請重新設定', not_found: '找不到這位跑者（可能已超過 3 天被刪除）',
+    bad_course: '賽道資料不正確', unauthorized: '金鑰不符，請重新設定', not_found: '找不到這位跑者（分享結束超過 12 小時已被刪除）',
     bad_state: '目前狀態不能這樣操作', busy: '伺服器忙碌，請再試一次'
   };
   const errText = (code) => ERR[code] || ('發生錯誤：' + (code || '未知'));

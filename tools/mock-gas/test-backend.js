@@ -107,7 +107,7 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   console.log('6. 每日清理');
   await fetch(BASE + '/mock/age?id=' + c.id + '&ms=' + 4 * 86400e3);
   await fetch(BASE + '/mock/purge');
-  check('取消超過 3 天的跑者被刪除', (await get('?r=' + c.id)).error === 'not_found');
+  check('取消超過 12 小時的跑者被刪除', (await get('?r=' + c.id)).error === 'not_found');
   g = await get('?r=' + id + '&after=1');
   check('進行中的跑者保留、epoch 增加', g.ok && g.epoch >= 2, g.epoch);
 
@@ -150,6 +150,14 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   await post('', { action: 'cancel', id: xc.id, token: xc.token });
   await post('?u=' + xc.id + '&t=' + xc.token, [loc(Date.now() - 500, 0)]);
   check('已取消的分享不補收', (await get('?r=' + xc.id + '&after=1')).points.length === 0);
+
+  console.log('8. 保留 12 小時');
+  await fetch(BASE + '/mock/age?id=' + L.id + '&ms=' + 6 * 3600e3);
+  await fetch(BASE + '/mock/purge');
+  check('結束 6 小時 → 清理時保留', (await get('?r=' + L.id)).ok);
+  await fetch(BASE + '/mock/age?id=' + L.id + '&ms=' + 7 * 3600e3);
+  await fetch(BASE + '/mock/purge');
+  check('結束 13 小時 → 清理時刪除', (await get('?r=' + L.id)).error === 'not_found');
 
   console.log(fails ? '\n✗ ' + fails + ' 項失敗' : '\n全部通過');
   process.exit(fails ? 1 : 0);
