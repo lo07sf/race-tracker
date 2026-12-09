@@ -394,7 +394,7 @@
     // 與觀看頁同一套算法；位置點還沒抓到時先用伺服器的粗估
     const km = T.dist != null ? T.dist / 1000 : (r.runDist != null ? r.runDist / 1000 : 0);
     const dist = T.dist == null && r.state === 'finished' && r.reason === 'auto' && r.course ? r.course.official_m / 1000 : km;
-    // 配速跟觀看頁同一套（自由跑只算移動時間）；位置點還沒抓到時先用總時間粗估
+    // 配速跟觀看頁同一套（總時間 ÷ 距離）；位置點還沒抓到時先用伺服器距離粗估
     const ps = T.pts && T.pts.length > 1 ? RT.paceStats(r, T.pts).avgPace : null;
     return { el, dist, pace: ps != null ? ps : dist > 0.05 && el ? el / 1000 / dist : null };
   }
@@ -430,7 +430,7 @@
       <div class="race-top"><b>${free ? '自由跑・進行中' : '比賽進行中'}</b>${racePill(ls, lt)}</div>
       ${statsHtml([[s.dist.toFixed(2), '公里'], [fmtDur(s.el), '經過時間'], [fmtPace(s.pace), '平均配速']])}
       <button class="btn finish big" type="button" data-act="finish">${ICON('flag')}${free ? '結束・停止分享' : '我完賽了・停止分享'}</button>
-      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時（朋友頁面的平均配速只算移動中的時間，等紅綠燈不會拖慢）。<br>忘了按結束也沒關係：超過 15 分鐘沒有新位置會自動結束。'
+      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時，中途停下休息也照算，直到按「結束」。<br>忘了按結束也沒關係：超過 15 分鐘沒有新位置會自動結束。'
         : '忘了按也沒關係：抵達終點會自動標記完賽；超過 15 分鐘沒有新位置也會自動結束。'}</p>
     </section>`;
       see = free ? '朋友目前看得到你的即時位置與速度' : '朋友目前看得到你的即時位置';

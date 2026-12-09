@@ -118,7 +118,7 @@
     return out;
   }
   // 移動時間與平均配速（觀看頁、設定頁、成績圖片共用，數字才會一致）
-  // 自由跑只算移動中的時間（等紅燈、休息不拖慢配速）；比賽用經過時間（跟官方成績一樣）
+  // 平均配速＝總時間 ÷ 距離，停下休息的時間照算（使用者決定，12/9）；移動時間只拿來顯示「停下 X 分」
   const MOVING_MS = 0.6; // 低於這個速度（約 28 分/公里）視為停下
   function paceStats(runner, out) {
     let movingMs = 0;
@@ -127,7 +127,8 @@
       if (dt > 0 && dt < 120e3 && (out[i].d - out[i - 1].d) / (dt / 1000) >= MOVING_MS) movingMs += dt;
     }
     const last = out[out.length - 1], t0 = runner.startedAt;
-    const avgPace = last && last.d > 50 ? ((runner.mode === 'free' ? movingMs : last.ts - t0) / 1000) / (last.d / 1000) : null;
+    const totalMs = last ? (runner.finishedAt || last.ts) - t0 : 0;
+    const avgPace = last && last.d > 50 && totalMs > 0 ? (totalMs / 1000) / (last.d / 1000) : null;
     return { movingMs, avgPace };
   }
 

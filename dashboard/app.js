@@ -437,9 +437,9 @@
   const tile = (id, label, hint) => '<div class="tile"><div class="label">' + label + '</div><div class="val" id="t_' + id + '">–</div><div class="hint" id="h_' + id + '">' + hint + '</div></div>';
   const TILESETS = {
     race: () => tile('cur', '目前配速', '近 1 分鐘') + tile('avg', '平均配速', '/km') + tile('ele', '高度', '公尺') + tile('eta', '預估完賽', '依平均配速推算') + tile('spd', '速度', 'km/h') + tile('batt', '手機電量', '%'),
-    free: () => tile('cur', '目前配速', '近 1 分鐘') + tile('avg', '平均配速', '只算移動時間') + tile('ele', '高度', '公尺') + tile('mov', '移動時間', '') + tile('spd', '速度', 'km/h') + tile('batt', '手機電量', '%'),
+    free: () => tile('cur', '目前配速', '近 1 分鐘') + tile('avg', '平均配速', '含停下時間') + tile('ele', '高度', '公尺') + tile('mov', '移動時間', '') + tile('spd', '速度', 'km/h') + tile('batt', '手機電量', '%'),
     doneRace: () => tile('avg', '平均配速', '/km') + tile('fast', '最快一公里', '') + tile('gain', '累積爬升', '公尺'),
-    doneFree: () => tile('avg', '平均配速', '只算移動時間') + tile('mov', '移動時間', '') + tile('fast', '最快一公里', '')
+    doneFree: () => tile('avg', '平均配速', '含停下時間') + tile('mov', '移動時間', '') + tile('fast', '最快一公里', '')
   };
   const setT = (id, v, h) => { const e = $('t_' + id); if (e) e.textContent = v; if (h != null) { const x = $('h_' + id); if (x) x.textContent = h; } };
 
