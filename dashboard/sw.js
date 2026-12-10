@@ -1,7 +1,7 @@
 /* Service Worker：讓網站可以「加到主畫面」當 App 用。
    策略：網路優先 → 有網路一律拿最新版（改版後不用清快取）；沒網路時才用上次存下的頁面。
    只處理本網站的檔案；Apps Script、地圖圖磚、CDN 等外部請求完全不經過這裡。 */
-const CACHE = 'rt-shell-v6';
+const CACHE = 'rt-shell-v7';
 const SHELL = ['setup.html', 'index.html', 'style.css', 'scheme.js', 'icons.js', 'config.js', 'avatars.js', 'common.js', 'share.js', 'selfie.js', 'setup.js', 'app.js', 'pwa.js',
   'manifest.json', 'icons/icon-192.png', 'icons/icon.svg'];
 

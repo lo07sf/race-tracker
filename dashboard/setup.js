@@ -109,7 +109,7 @@
       <input type="text" id="f_name" maxlength="20" autocomplete="nickname" placeholder="朋友會看到的名字" value="${esc(f.name)}">
       <label for="f_bd">生日 <span class="req">*</span><span class="req-msg" id="f_bdReq" hidden>必填欄位</span></label>
       <input type="date" id="f_bd" min="1900-01-01" max="${today()}" value="${esc(f.birthday)}" class="${f.birthday ? '' : 'empty'}">
-      <div class="hint-line">只用來辨識是你，不會儲存；換手機填一樣的即可接續</div>
+      <div class="hint-line">只用來辨識是你，不會儲存；分享進行中只能在原本這支手機接續</div>
       <label for="f_course">賽道</label>
       <select id="f_course">${opts}</select>
       <div id="courseSum"></div>
@@ -285,7 +285,9 @@
       const a = g.pts[0], b = g.pts[g.pts.length - 1];
       return { id: c.id, label: courseLabel(c), start: [a.lat, a.lon], finish: [b.lat, b.lon], official_m: c.official_m, gun: gunMs(c) };
     })()) : null;
-    const j = await busy(btn, () => apiPost({ action: 'register', name: f.name.trim(), birthday: f.birthday, avatar: f.avatar, avatarImg: f.avatar === 'selfie' ? f.avatarImg : '', course }));
+    // 帶上這支手機存的金鑰：後端靠它認出「同一支手機」，才讓你接續進行中的分享
+    const token = S.me && S.me.token ? S.me.token : '';
+    const j = await busy(btn, () => apiPost({ action: 'register', name: f.name.trim(), birthday: f.birthday, avatar: f.avatar, avatarImg: f.avatar === 'selfie' ? f.avatarImg : '', course, token }));
     if (!j) return;
     if (!j.ok) { const e = $('formErr'); e.textContent = errText(j.error); e.hidden = false; return; }
     showErr('');
