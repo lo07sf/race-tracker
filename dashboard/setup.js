@@ -436,16 +436,17 @@
       see = free ? '朋友目前看得到你的即時位置與速度' : '朋友目前看得到你的即時位置';
     } else if (r.state === 'finished') {
       const race = r.mode === 'race' && r.startedAt;
-      const title = !r.startedAt ? '已停止分享' : r.reason === 'timeout' ? '超過 15 分鐘沒有新位置，已自動結束分享' : race ? '完賽！已停止分享位置' : '跑完了！已停止分享位置';
+      const auto = RT.autoEnded(r);
+      const title = !r.startedAt ? '已停止分享' : auto ? RT.AUTO_END_WHY[r.reason] + '分享' : race ? '完賽！已停止分享位置' : '跑完了！已停止分享位置';
       h = `<section class="card race done">
-      ${!r.startedAt ? `<div class="medal">${ICON('octagon-x')}</div>` : RT.finishBadge(r, 120, r.reason === 'timeout' ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : s.dist.toFixed(s.dist < 10 ? 1 : 0) + 'K')}
+      ${!r.startedAt ? `<div class="medal">${ICON('octagon-x')}</div>` : RT.finishBadge(r, 120, auto ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : s.dist.toFixed(s.dist < 10 ? 1 : 0) + 'K')}
       <p class="done-title">${title}</p>
       ${r.startedAt ? statsHtml([[fmtDur(s.el), race ? '完賽時間' : '總時間'], [s.dist.toFixed(2), '公里'], [fmtPace(s.pace), '平均配速']]) : ''}
       <p class="auto-note">朋友的觀看頁會${race ? '停在終點，顯示「已完賽」和成績' : '顯示「已結束」'}。手機裡還沒送出的位置會陸續補上（距離可能再增加一點）；按結束之後的位置不會被記錄。<br>${ICON('lightbulb')}記得把 OwnTracks 切回 <b>Quiet</b> 模式，比較省電。</p>
       ${r.startedAt ? '<div class="row btns"><button class="btn primary big" type="button" data-act="shareResult">分享成績</button><button class="btn big" type="button" data-act="shareImage">'+ICON('image')+'成績圖片</button></div>' : ''}
-      <div class="redo redo-row"><button class="linkbtn" type="button" data-act="resume">按錯了，恢復分享</button><span aria-hidden="true">｜</span><button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
+      <div class="redo redo-row">${r.reason === 'limit' ? '' : '<button class="linkbtn" type="button" data-act="resume">按錯了，恢復分享</button><span aria-hidden="true">｜</span>'}<button class="linkbtn" type="button" data-act="new">建立新的分享</button></div>
     </section>`;
-      see = r.startedAt ? '朋友目前會看到「' + (race && r.reason !== 'timeout' ? '已完賽 ' : '已結束 ') + fmtDur(s.el) + '」' : '朋友目前會看到「已結束」';
+      see = r.startedAt ? '朋友目前會看到「' + (race && !auto ? '已完賽 ' : '已結束 ') + fmtDur(s.el) + '」' : '朋友目前會看到「已結束」';
     } else if (r.state === 'cancelled') {
       h = `<section class="card race done">
       <div class="medal">${ICON('ban')}</div>

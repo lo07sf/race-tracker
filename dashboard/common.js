@@ -117,6 +117,9 @@
     if (course && runner && runner.state === 'finished' && runner.reason === 'auto' && out.length) out[out.length - 1].d = course.total;
     return out;
   }
+  // 被系統自動結束（15 分鐘沒新位置／超過 6 小時上限）→ 不算完賽，不顯示「完賽！」和獎牌距離
+  const autoEnded = (r) => !!r && (r.reason === 'timeout' || r.reason === 'limit');
+  const AUTO_END_WHY = { timeout: '超過 15 分鐘沒有新位置，自動結束', limit: '超過 6 小時，自動結束' };
   // 移動時間與平均配速（觀看頁、設定頁、成績圖片共用，數字才會一致）
   // 平均配速＝總時間 ÷ 距離，停下休息的時間照算（使用者決定，12/9）；移動時間只拿來顯示「停下 X 分」
   const MOVING_MS = 0.6; // 低於這個速度（約 28 分/公里）視為停下
@@ -289,7 +292,7 @@
   }
 
   window.RT = {
-    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, paceStats, parseGPX, loadCourses, loadCourseGeo, courseLabel,
+    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, paceStats, autoEnded, AUTO_END_WHY, parseGPX, loadCourses, loadCourseGeo, courseLabel,
     fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, finishBadge, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();

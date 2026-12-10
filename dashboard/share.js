@@ -115,11 +115,11 @@
     const d0 = new Date(r.startedAt);
     const date = d0.getFullYear() + '/' + String(d0.getMonth() + 1).padStart(2, '0') + '/' + String(d0.getDate()).padStart(2, '0');
     const head = (race && o.title ? o.title : '自由跑') + '・' + date;
-    const h2 = r.name + (race && r.reason !== 'timeout' ? ' 完賽！' : ' 跑完了！');
+    const h2 = r.name + (race && !RT.autoEnded(r) ? ' 完賽！' : ' 跑完了！');
     const time = RT.fmtDur(o.elapsedMs);
     const fast = fastestKm(o.pts, r.startedAt);
     const tiles = [['距離', o.distKm.toFixed(2)], ['平均配速', RT.fmtPace(o.avgPace)], fast != null ? ['最快一公里', RT.fmtPace(fast)] : ['出發時間', RT.fmtClock(r.startedAt)]];
-    const medal = r.reason === 'timeout' || !o.distKm ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : o.distKm.toFixed(o.distKm < 10 ? 1 : 0) + 'K';
+    const medal = RT.autoEnded(r) || !o.distKm ? '' : race && r.course && r.course.official_m ? Math.round(r.course.official_m / 1000) + 'K' : o.distKm.toFixed(o.distKm < 10 ? 1 : 0) + 'K';
 
     // 字型（Huninn 依用到的字分批下載）和圖片先準備好
     const allText = head + h2 + time + tiles.flat().join('') + medal + '完賽時間總時間kmm0123456789';
@@ -228,7 +228,7 @@
 
     // 大字時間
     text(ctx, time, W / 2, timeTop + 28, 52, T.ink, { bold: true, max: 330 });
-    text(ctx, race && r.reason !== 'timeout' ? '完賽時間' : '總時間', W / 2, timeTop + 62, 10, T.sub);
+    text(ctx, race && !RT.autoEnded(r) ? '完賽時間' : '總時間', W / 2, timeTop + 62, 10, T.sub);
 
     // 三格數據
     const tw = (MAP_W - 20) / 3, th = 58;

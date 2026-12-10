@@ -528,11 +528,11 @@
       $('remain').textContent = kind === 'doneRace' ? '全程 ' + (c.total / 1000).toFixed(3).replace(/0+$/, '') + ' km' : '剩 ' + ((c.total - done) / 1000).toFixed(2) + ' km';
     }
     if (kind === 'doneRace' || kind === 'doneFree') {
-      const why = { auto: '抵達終點', manual: '按下完賽', timeout: '超過 15 分鐘沒有新位置，自動結束' }[r.reason] || '';
-      $('doneTitle').textContent = kind === 'doneRace' ? (r.reason === 'timeout' ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
+      const auto = RT.autoEnded(r);
+      $('doneTitle').textContent = kind === 'doneRace' ? (auto ? r.name + '的分享已結束' : r.name + '完賽了！') : r.name + '跑完了！';
       const km = (kind === 'doneRace' && c ? c.total : d && d.last ? d.last.d : 0) / 1000;
-      $('doneBadge').innerHTML = RT.finishBadge(r, 68, r.reason === 'timeout' || !km ? '' : km.toFixed(kind === 'doneRace' || km >= 10 ? 0 : 1) + 'K');
-      $('doneSub').textContent = fmtClock(r.startedAt) + (kind === 'doneRace' ? ' 跨過起跑線' : ' 出發') + '・' + fmtClock(r.finishedAt) + ' ' + (r.reason === 'auto' ? '抵達終點' : '結束') + (r.reason === 'timeout' ? '（' + why + '）' : '');
+      $('doneBadge').innerHTML = RT.finishBadge(r, 68, auto || !km ? '' : km.toFixed(kind === 'doneRace' || km >= 10 ? 0 : 1) + 'K');
+      $('doneSub').textContent = fmtClock(r.startedAt) + (kind === 'doneRace' ? ' 跨過起跑線' : ' 出發') + '・' + fmtClock(r.finishedAt) + ' ' + (r.reason === 'auto' ? '抵達終點' : '結束') + (auto ? '（' + RT.AUTO_END_WHY[r.reason] + '）' : '');
     }
     renderSplits();
     renderMap();
@@ -553,7 +553,7 @@
     else if (r) {
       const lastTs = r.lastTs || (d && d.latest && d.latest.ts);
       const age = lastTs ? (Date.now() - lastTs) / 1000 : Infinity;
-      if (r.state === 'finished') t = r.mode === 'race' && r.reason !== 'timeout' ? '已完賽' : '已結束';
+      if (r.state === 'finished') t = r.mode === 'race' && !RT.autoEnded(r) ? '已完賽' : '已結束';
       else if (r.state === 'cancelled') t = '已取消';
       else if (r.state === 'ready') t = '尚未開始';
       else if (age < LIVE_SEC) { s = 'live'; t = r.state === 'waiting' ? '即時・會場中' : '即時・' + fmtAgo(age); }
