@@ -1,6 +1,8 @@
 /* 成績分享圖：完賽後在手機上直接畫一張 1080×1920 的 PNG（IG／FB 限時動態的 9:16）
-   版面：標題 → 路線圖（外框一圈角色腳印、方格紙底、比例尺）→ 頭像獎牌 → 大字時間 → 三格數據
-   只畫路線形狀、不放街道底圖：不會露出住家附近的街道，也不用等地圖圖磚。
+   版面：標題 → 路線圖（外框一圈角色腳印、地圖或方格紙底、比例尺）→ 頭像獎牌 → 大字時間 → 三格數據
+   底圖可選「地圖」或「方格紙」：比賽（賽道公開）預設地圖；自由跑預設方格紙——
+   常從家門口出發，街道底圖會露出住家附近，要跑者自己打開才用地圖。
+   地圖用到時才載入 MapLibre（觀看頁同一版），在畫面外畫好再貼進來；失敗就退回方格紙。
    用法：RT.openShareImage({ runner, pts, course, title, distKm, elapsedMs, avgPace }) */
 (function () {
   const RT = window.RT;
@@ -22,6 +24,48 @@
     if (r && r.avatar === 'selfie' && r.avatarImg) return r.avatarImg;
     const id = r && window.AVATARS && AVATARS[r.avatar] && r.avatar !== 'selfie' ? r.avatar : 'turtle';
     return svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64">' + AVATARS[id].svg + '</svg>');
+  }
+
+  /* ───── 地圖底圖 ───── */
+  const MAPLIB = 'https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js';
+  let libP = null;
+  function loadMapLib() {
+    if (window.maplibregl) return Promise.resolve();
+    if (!libP) libP = new Promise((ok, bad) => {
+      const s = document.createElement('script'); s.src = MAPLIB; s.onload = ok;
+      s.onerror = () => { libP = null; bad(new Error('maplibre')); };
+      document.head.appendChild(s);
+    });
+    return libP;
+  }
+  // 在畫面外開一張跟地圖框一樣大的地圖（像素放大 SCALE 倍），等圖磚畫完把整張畫布交回去
+  // center／zoom 由路線投影換算：zoom 讓「每度經度的像素」跟路線投影一致，底圖和軌跡才會對齊
+  async function mapCanvas(w, h, center, zoom, dark) {
+    await loadMapLib();
+    const box = document.createElement('div');
+    box.style.cssText = `position:fixed;left:-10000px;top:0;width:${w}px;height:${h}px;pointer-events:none`;
+    document.body.appendChild(box);
+    const map = new maplibregl.Map({
+      container: box, style: 'https://tiles.openfreemap.org/styles/' + (dark ? 'dark' : 'positron'),
+      center, zoom, interactive: false, attributionControl: false, preserveDrawingBuffer: true,
+      pixelRatio: SCALE, fadeDuration: 0
+    });
+    try {
+      await new Promise((ok, bad) => {
+        const t = setTimeout(() => bad(new Error('map timeout')), 15000);
+        map.on('error', () => {}); // 個別圖磚失敗不中斷
+        map.once('load', () => {
+          for (const l of map.getStyle().layers) {
+            if (l.type === 'symbol' && map.getLayoutProperty(l.id, 'text-field')) map.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:zh-Hant'], ['get', 'name']]);
+          }
+          map.once('idle', () => { clearTimeout(t); ok(); });
+        });
+      });
+      const src = map.getCanvas(), out = document.createElement('canvas');
+      out.width = src.width; out.height = src.height;
+      out.getContext('2d').drawImage(src, 0, 0);
+      return out;
+    } finally { map.remove(); box.remove(); }
   }
 
   /* ───── 數據 ───── */
@@ -109,7 +153,9 @@
   }
 
   /* ───── 畫整張圖 ───── */
-  async function render(o, themeName) {
+  // opt.map：用地圖底圖；opt.cache：同一次分享重畫時沿用已載好的地圖（切換深淺色、開關地圖不用重抓）
+  async function render(o, themeName, opt) {
+    opt = opt || {};
     const T = THEME[themeName], r = o.runner;
     const race = r.mode === 'race' && !!o.course;
     const d0 = new Date(r.startedAt);
@@ -158,6 +204,20 @@
     const ox = mapX + (MAP_W - (x1 - x0) * s) / 2, oy = mapY + PAD + ((MAPH - PAD - PADB) - (y1 - y0) * s) / 2;
     const X = (p) => ox + (p.lon * kx - x0) * s, Y = (p) => oy + (y1 - p.lat) * s;
 
+    // 地圖底圖：框中心對應的經緯度＋讓比例一致的 zoom（MapLibre 圖磚 512px：每度經度 = 512·2^z / 360 px）
+    let mapImg = null;
+    if (opt.map) {
+      const cache = opt.cache || {}, key = themeName + '|' + MAPH;
+      try {
+        if (!cache[key]) {
+          const center = [((mapX + MAP_W / 2 - ox) / s + x0) / kx, y1 - (mapY + MAPH / 2 - oy) / s];
+          const zoom = Math.log2(s * kx * 360 / 512);
+          cache[key] = mapCanvas(MAP_W, MAPH, center, zoom, themeName === 'dark');
+        }
+        mapImg = await cache[key];
+      } catch (e) { delete cache[key]; mapImg = null; } // 沒網路／逾時 → 方格紙
+    }
+
     const cv = document.createElement('canvas');
     cv.width = W * SCALE; cv.height = H * SCALE;
     const ctx = cv.getContext('2d');
@@ -169,13 +229,16 @@
     text(ctx, head, W / 2, headTop + 10, 13, T.sub, { max: 320 });
     text(ctx, h2, W / 2, headTop + 37, 24, T.ink, { bold: true, max: 320 });
 
-    // 地圖：底色＋方格紙
+    // 路線框：地圖底圖，或底色＋方格紙
     ctx.save();
     rr(ctx, mapX, mapY, MAP_W, MAPH, 14); ctx.fillStyle = T.mapbg; ctx.fill(); ctx.clip();
-    ctx.strokeStyle = T.grid; ctx.lineWidth = 1; ctx.beginPath();
-    for (let gx = mapX + 16; gx < mapX + MAP_W; gx += 16) { ctx.moveTo(gx, mapY); ctx.lineTo(gx, mapY + MAPH); }
-    for (let gy = mapY + 16; gy < mapY + MAPH; gy += 16) { ctx.moveTo(mapX, gy); ctx.lineTo(mapX + MAP_W, gy); }
-    ctx.stroke();
+    if (mapImg) ctx.drawImage(mapImg, mapX, mapY, MAP_W, MAPH);
+    else {
+      ctx.strokeStyle = T.grid; ctx.lineWidth = 1; ctx.beginPath();
+      for (let gx = mapX + 16; gx < mapX + MAP_W; gx += 16) { ctx.moveTo(gx, mapY); ctx.lineTo(gx, mapY + MAPH); }
+      for (let gy = mapY + 16; gy < mapY + MAPH; gy += 16) { ctx.moveTo(mapX, gy); ctx.lineTo(mapX + MAP_W, gy); }
+      ctx.stroke();
+    }
 
     // 軌跡（黑邊＋藍線）
     if (line.length > 1) {
@@ -204,10 +267,18 @@
     const pxPerM = s / 111320;
     const sm = [100, 200, 500, 1000, 2000, 5000, 10000, 20000].find((v) => v * pxPerM >= 40) || 20000;
     const L = sm * pxPerM, sx = mapX + MAP_W - 16 - L, sy = mapY + MAPH - 20;
+    if (mapImg) { // 地圖上的路名會跟比例尺、來源標示疊在一起 → 墊一塊半透明底
+      ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = T.mapbg;
+      rr(ctx, sx - 6, sy - 13, L + 12, 22, 6); ctx.fill();
+      rr(ctx, mapX + 12, sy - 3, 60, 12, 5); ctx.fill();
+      ctx.restore();
+    }
     ctx.lineWidth = 1.2; ctx.strokeStyle = T.ink;
     ctx.fillStyle = T.ink; ctx.fillRect(sx, sy, L / 2, 5); ctx.strokeRect(sx, sy, L / 2, 5);
     ctx.fillStyle = T.mapbg; ctx.fillRect(sx + L / 2, sy, L / 2, 5); ctx.strokeRect(sx + L / 2, sy, L / 2, 5);
     text(ctx, sm >= 1000 ? sm / 1000 + ' km' : sm + ' m', sx + L / 2, sy - 4, 8, T.ink, { bold: true, base: 'alphabetic' });
+    // 地圖資料授權（ODbL）要求標示來源
+    if (mapImg) text(ctx, '© OpenStreetMap', mapX + 16, sy + 3, 6.5, T.sub, { align: 'left' });
     ctx.restore();
 
     // 外框：一圈角色腳印
@@ -247,6 +318,8 @@
   function openShareImage(o) {
     const r = o.runner;
     let theme = document.documentElement.dataset.scheme === 'dark' ? 'dark' : 'light';
+    let useMap = !!o.course; // 比賽：賽道本來就公開 → 預設地圖；自由跑：預設方格紙（不露出住家附近）
+    const mapCache = {};
     let blob = null, url = null, seq = 0;
     const d0 = new Date(r.startedAt);
     const fname = '成績_' + d0.getFullYear() + String(d0.getMonth() + 1).padStart(2, '0') + String(d0.getDate()).padStart(2, '0') + '.png';
@@ -254,8 +327,12 @@
     const host = document.createElement('div');
     host.innerHTML = `<div class="sheet-bg"><div class="sheet share-sheet" role="dialog" aria-modal="true" aria-label="成績圖片">
       <h3>成績圖片</h3>
-      <div class="theme-pick" role="group" aria-label="配色"><button type="button" data-th="light">淺色</button><button type="button" data-th="dark">深色</button></div>
+      <div class="share-picks">
+        <div class="theme-pick" role="group" aria-label="配色"><button type="button" data-th="light">淺色</button><button type="button" data-th="dark">深色</button></div>
+        <div class="theme-pick" role="group" aria-label="路線底圖"><button type="button" data-bg="map">地圖</button><button type="button" data-bg="grid">方格紙</button></div>
+      </div>
       <div class="share-prev"><img alt="成績圖片預覽"></div>
+      <p class="share-hint" id="shareMapNote" hidden>地圖會顯示出發地附近的街道，分享前請確認</p>
       <p class="share-hint">也可以長按圖片直接儲存</p>
       <button class="btn primary big" type="button" data-a="share">分享圖片</button>
       <button class="btn big" type="button" data-a="dl">下載圖片</button>
@@ -269,9 +346,11 @@
     async function draw() {
       const my = ++seq;
       host.querySelectorAll('[data-th]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.th === theme)));
+      host.querySelectorAll('[data-bg]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.bg === 'map') === useMap)));
+      host.querySelector('#shareMapNote').hidden = !(useMap && !o.course);
       img.style.opacity = '.4'; blob = null;
       try {
-        const b = await render(o, theme);
+        const b = await render(o, theme, { map: useMap, cache: mapCache });
         if (my !== seq) return;
         blob = b; if (url) URL.revokeObjectURL(url);
         url = URL.createObjectURL(b); img.src = url; img.style.opacity = '';
@@ -285,6 +364,8 @@
     host.addEventListener('click', async (e) => {
       const th = e.target.closest('[data-th]');
       if (th) { if (th.dataset.th !== theme) { theme = th.dataset.th; draw(); } return; }
+      const bgb = e.target.closest('[data-bg]');
+      if (bgb) { const m = bgb.dataset.bg === 'map'; if (m !== useMap) { useMap = m; draw(); } return; }
       const act = e.target.closest('[data-a]');
       if (!act || !blob) return;
       if (act.dataset.a === 'dl') { download(); return; }

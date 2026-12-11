@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-07",
+  "generated": "2026-12-11",
   "courses": [
     {
       "id": "tpe2026_42k",
@@ -39,13 +39,13 @@
       "gun_note": "2027 年鳴槍時間待官方公告，暫以 2026 年最早的 05:30 為下限",
       "distance": "全程馬拉松 42K",
       "official_m": 42195,
-      "measured_m": 42257,
-      "gain_m": 74,
+      "measured_m": 43511,
+      "gain_m": 78,
       "start": "凱達格蘭大道",
       "finish": "大直橋下",
       "file": "course/scb2027_42k.gpx",
       "source": "https://www.scbmarathon.com/race-routes.html",
-      "note": "依官方路線說明繪製"
+      "note": "依官方路線說明與路線圖繪製"
     },
     {
       "id": "scb2027_21k",
@@ -55,13 +55,13 @@
       "gun_note": "2027 年鳴槍時間待官方公告，暫以 2026 年最早的 05:30 為下限",
       "distance": "半程馬拉松 21K",
       "official_m": 21097.5,
-      "measured_m": 22958,
-      "gain_m": 43,
+      "measured_m": 22395,
+      "gain_m": 38,
       "start": "凱達格蘭大道",
       "finish": "大直橋下",
       "file": "course/scb2027_21k.gpx",
       "source": "https://www.scbmarathon.com/race-routes.html",
-      "note": "依官方路線說明繪製"
+      "note": "依官方路線說明與路線圖繪製"
     },
     {
       "id": "scb2027_12k",
@@ -71,13 +71,13 @@
       "gun_note": "2027 年鳴槍時間待官方公告，暫以 2026 年最早的 05:30 為下限",
       "distance": "挑戰組 12K",
       "official_m": 12000,
-      "measured_m": 12533,
-      "gain_m": 24,
+      "measured_m": 12000,
+      "gain_m": 20,
       "start": "凱達格蘭大道",
       "finish": "大佳河濱公園網球場",
       "file": "course/scb2027_12k.gpx",
       "source": "https://www.scbmarathon.com/race-routes.html",
-      "note": "依官方路線說明繪製"
+      "note": "依官方路線說明與路線圖繪製"
     }
   ]
 }

@@ -5,7 +5,7 @@
  * 生日本身不儲存。一次分享＝一個 session；分享結束 12 小時後（每天 04:00 清理時）連同位置紀錄自動刪除。
  *
  * POST /exec?u=<id>&t=<token>          OwnTracks 回報位置（HTTP 模式）
- * POST /exec  body={action:'register', name, birthday, avatar, avatarImg, course}   建立／接續跑者
+ * POST /exec  body={action:'register', name, birthday, avatar, avatarImg, course, token?}   建立／接續跑者（接續須帶原金鑰）
  * POST /exec  body={action:'start'|'started'|'finish'|'resume'|'cancel', id, token}  變更分享狀態（started＝手動標記已起跑）
  * GET  /exec?r=<id>&after=<列號>       觀看頁輪詢：跑者狀態＋新位置點（&meta=1 只回狀態）
  * GET  /exec?action=ping                 健康檢查
@@ -34,6 +34,10 @@ const KEEP_MS = 12 * 3600e3;        // 分享結束後保留 12 小時（每天 
 const IDLE_END_MS = 15 * 60e3;      // 15 分鐘沒收到新位置 → 自動結束（Move 模式站著不動也會每 10 秒回報，所以等紅燈不會觸發）
 const READY_EXPIRE_MS = 12 * 3600e3; // 按了開始卻一直沒收到位置 → 12 小時後結束
 const AUTO_RESUME_MS = 2 * 3600e3;  // 因逾時被結束後，這段時間內又收到新位置 → 自動恢復分享（比賽日網路塞住的保險）
+// 上限（使用者決定，12/10）：手機一直開著 Move 模式又沒按結束時，分享不會永遠進行、資料不會一直長
+const MAX_RUN_MS = 6 * 3600e3;      // 跑步中：從起跑算超過 6 小時 → 自動結束（reason='limit'，不會自動恢復）
+                                    // 等待起跑：從鳴槍（沒有鳴槍時間就從建立）算超過 6 小時 → 自動結束
+const READY_DROP_MS = 30 * 60e3;    // 建立後 30 分鐘還沒按開始 → 當作誤觸，每日清理時刪除
 const FORMULA_RE = /^[=+\-@]/;      // 試算表公式開頭字元：使用者輸入的文字不能以這些開頭
 const STALE_MS = 10 * 60e3;        // 比這次分享建立時間還早 10 分鐘以上的點＝手機佇列裡的舊資料，直接丟掉
 const GUN_EARLY_MS = 30 * 60e3;     // 鳴槍前 30 分鐘以前的移動不算起跑
@@ -125,10 +129,14 @@ function register_(b) {
     const now = Date.now();
     let r = findRunner_(id);
     if (r) checkTimeout_(r, now);
+    // 金鑰綁手機：只有帶著原本金鑰（同一支手機的瀏覽器有存）才能接續；光知道名字＋生日拿不到金鑰
+    const mine = !!(r && b.token && String(b.token) === r.token);
     if (r && (r.state === 'waiting' || r.state === 'running')) {
+      if (!mine) { saveIfDirty_(r); return { ok: false, error: 'in_use' }; } // 別支手機不能接手進行中的分享
       return { ok: true, id: id, token: r.token, resumed: true, runner: public_(r) }; // 分享進行中 → 直接接續，賽道不變
     }
     if (!r) r = { id: id, token: randomToken_(), sess: 0, _row: 0 };
+    else if (!mine) r.token = randomToken_(); // 沒帶對金鑰 → 換新金鑰，舊的（含已匯入 OwnTracks 的）全部失效
     blankSession_(r);
     r.sess = (Number(r.sess) || 0) + 1;
     r.created = now; // 這次分享（session）的建立時間：更早的舊點不收（見 ownTracks_）
@@ -200,6 +208,7 @@ function ownTracks_(id, token, body) {
         locs.some(function (q) { return q.ts > (Number(r.finished_at) || 0); })) {
       r.state = r.started_at ? 'running' : 'waiting'; r.finished_at = ''; r.reason = ''; r._dirty = true;
     }
+    limitRun_(r, now); // 超過 6 小時上限 → 這次就結束，之後的點不再記錄
     // 已結束：只補收「開始～結束之間」晚到的點（手機佇列塞車時，按結束後才送到），不再推進狀態
     const late = r.state === 'finished';
     const lo = late ? Number(r.started_at) || Infinity : (Number(r.created) || 0) - STALE_MS;
@@ -274,8 +283,21 @@ function startRun_(r, t, q) {
 /** 太久沒有新位置 → 自動結束分享。
  *  「多久沒動」看後端最後一次收到資料／狀態變更的時間（updated），不只看定位本身的時間：
  *  手機佇列補傳的舊點時間很早，但只要還在送就代表手機活著，不應該被判定結束。 */
+/** 超過時間上限 → 結束（收到位置時也會檢查，所以手機一直送點也停得下來） */
+function limitRun_(r, now) {
+  if (r.state === 'running' && Number(r.started_at) && now - Number(r.started_at) > MAX_RUN_MS) {
+    const cap = Number(r.started_at) + MAX_RUN_MS;
+    r.finished_at = Math.min(Number(r.last_ts) || cap, cap);
+  } else if (r.state === 'waiting' && now - (Number(r.gun) || Number(r.created) || now) > MAX_RUN_MS) {
+    r.finished_at = now;
+  } else return false;
+  r.state = 'finished'; r.reason = 'limit'; r.updated = now; r._dirty = true;
+  return true;
+}
+
 function checkTimeout_(r, now) {
   if (r.state !== 'waiting' && r.state !== 'running') return;
+  if (limitRun_(r, now)) return;
   const alive = Math.max(Number(r.last_ts) || 0, Number(r.updated) || 0);
   if (r.last_ts ? now - alive > IDLE_END_MS : now - r.updated > READY_EXPIRE_MS) {
     r.state = 'finished'; r.reason = 'timeout'; r.updated = now; r._dirty = true;
@@ -324,7 +346,8 @@ function public_(r) {
     id: r.id, name: r.name, avatar: r.avatar, avatarImg: r.avatar_img || null, mode: r.mode, sess: Number(r.sess),
     course: r.mode === 'race' ? { id: r.course_id, label: r.course_label, official_m: r.official_m, gun: r.gun || null } : null,
     state: r.state, startedAt: r.started_at || null, finishedAt: r.finished_at || null, reason: r.reason || null,
-    lastTs: r.last_ts || null, lastLat: nul_(r.last_lat), lastLon: nul_(r.last_lon), batt: nul_(r.last_batt),
+    // 只給「最後收到定位的時間」，不給經緯度：按開始前不能從 API 看出人在哪（位置只透過開始後的軌跡點公開）
+    lastTs: r.last_ts || null, batt: nul_(r.last_batt),
     runDist: Math.round(Number(r.run_dist) || 0)
   };
 }
@@ -338,7 +361,7 @@ function purge() {
     const keep = [], alive = {};
     loadRunners_().forEach(function (r) {
       checkTimeout_(r, now);
-      const active = r.state === 'waiting' || r.state === 'running' || (r.state === 'ready' && now - r.updated < KEEP_MS);
+      const active = r.state === 'waiting' || r.state === 'running' || (r.state === 'ready' && now - (Number(r.created) || 0) < READY_DROP_MS);
       const recent = (r.state === 'finished' || r.state === 'cancelled') && now - r.updated < KEEP_MS;
       if (active || recent) { keep.push(r); alive[r.id] = Number(r.sess); }
     });
@@ -444,7 +467,9 @@ function withLock_(fn) {
 function makeId_(name, bday) {
   const secret = PropertiesService.getScriptProperties().getProperty('SECRET');
   if (!secret) throw new Error('尚未執行 setup()');
-  const sig = Utilities.computeHmacSha256Signature(name.toLowerCase() + '|' + bday, secret);
+  // 一定要指定 UTF-8：不指定時中文字全被當成同一個字元，「回辦公室」和「走路回家」（同生日、同字數）
+  // 會算出同一個編號，後來的人會接手前一個人的分享（12/9 實測發現）
+  const sig = Utilities.computeHmacSha256Signature(name.toLowerCase() + '|' + bday, secret, Utilities.Charset.UTF_8);
   const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
   let s = '';
   for (let i = 0; i < 10; i++) s += abc[(sig[i] & 0xff) % abc.length];
