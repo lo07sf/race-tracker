@@ -143,12 +143,12 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   const rsm = await post('', { action: 'resume', id: q.id, token: q.token });
   g = await get('?r=' + q.id);
   check('恢復分享後維持 running（不會立刻又結束）', rsm.runner.state === 'running' && g.runner.state === 'running', g.runner);
-  // 7b'. 逾時門檻 15 分鐘：10 分鐘沒資料不結束，再過 6 分鐘（共 16 分鐘）才結束
-  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 10 * 60e3);
-  check('10 分鐘沒新位置 → 仍是 running', (await get('?r=' + q.id)).runner.state === 'running');
-  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 6 * 60e3);
+  // 7b'. 逾時門檻 20 分鐘：16 分鐘沒資料不結束（過隧道＋手機延後補送），再過 5 分鐘（共 21 分鐘）才結束
+  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 16 * 60e3);
+  check('16 分鐘沒新位置 → 仍是 running', (await get('?r=' + q.id)).runner.state === 'running');
+  await fetch(BASE + '/mock/age?id=' + q.id + '&ms=' + 5 * 60e3);
   g = await get('?r=' + q.id);
-  check('16 分鐘沒新位置 → timeout', g.runner.state === 'finished' && g.runner.reason === 'timeout', g.runner);
+  check('21 分鐘沒新位置 → timeout', g.runner.state === 'finished' && g.runner.reason === 'timeout', g.runner);
   // 7c. 按結束之後才送到的點：開始～結束之間的補收，結束之後的不收
   const L = await post('', { action: 'register', name: '晚到測試', birthday: '2000-01-02', avatar: 'cat', course: null });
   const ls = await post('', { action: 'start', id: L.id, token: L.token });
@@ -170,8 +170,8 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   const A = await post('', { action: 'register', name: '自動恢復', birthday: '2000-01-04', avatar: 'cat', course: null });
   await post('', { action: 'start', id: A.id, token: A.token });
   await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() - 1000, 0)]);
-  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 20 * 60e3);
-  check('20 分鐘沒資料 → timeout', (await get('?r=' + A.id)).runner.reason === 'timeout');
+  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 21 * 60e3);
+  check('21 分鐘沒資料 → timeout', (await get('?r=' + A.id)).runner.reason === 'timeout');
   // /mock/age 只把 updated、last_ts 往回推，started_at 沒動 → 新位置要確定晚於 finished_at（＝started_at）
   await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 2000, 0.001)]);
   g = await get('?r=' + A.id + '&after=1');
@@ -181,7 +181,7 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   check('手動結束 → 新位置不會自動恢復', (await get('?r=' + L.id)).runner.state === 'finished');
   // 逾時超過 2 小時才送來的新位置 → 不恢復
   await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 100, 0)]);
-  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 20 * 60e3);
+  await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 21 * 60e3);
   check('再次逾時', (await get('?r=' + A.id)).runner.reason === 'timeout');
   await fetch(BASE + '/mock/age?id=' + A.id + '&ms=' + 3 * 3600e3);
   await post('?u=' + A.id + '&t=' + A.token, [loc(Date.now() + 5000, 0.002)]); // 確定晚於 finished_at，只靠 2 小時限制擋下

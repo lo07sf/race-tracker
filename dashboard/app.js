@@ -241,10 +241,28 @@
     const b = boundsOf(coords);
     if (b) map.fitBounds(b, { padding: 30, maxZoom: 16, animate: state.fitted });
   }
+  // 隧道等收不到 GPS 的路段（courses.json 的 tunnels）：最後一點在隧道口附近且一陣子沒新位置
+  // → 依平均配速沿賽道推估目前位置（只移動地圖上的頭像，距離數字仍以實際收到的點為準）
+  function tunnelEst() {
+    const r = state.runner, c = state.course, d = state.d;
+    if (!r || r.state !== 'running' || r.mode !== 'race' || !c || !c.tunnels || !c.tunnels.length || !d || !d.last) return null;
+    // 從「抵達目前距離」的那一點起算（隧道裡被丟掉的飄點也會帶著同樣的距離進來，不能用它們的時間）
+    let j = d.pts.length - 1;
+    while (j > 0 && d.pts[j - 1].d >= d.last.d) j--;
+    const age = (Date.now() - d.pts[j].ts) / 1000;
+    if (age < 30 || age > 20 * 60) return null;
+    const t = c.tunnels.find((x) => d.last.d >= x.from - 300 && d.last.d < x.to);
+    if (!t) return null;
+    const pace = d.avgPace && d.avgPace < 1200 ? d.avgPace : 480;
+    const est = Math.min(t.to, d.last.d + age * 1000 / pace);
+    return { t, d: est, age, at: courseAt(c, est) };
+  }
   function runnerPos() {
     const d = state.d;
     if (!d) return null;
     const r = state.runner;
+    const est = tunnelEst();
+    if (est) return [est.at.lon, est.at.lat];
     if (r.state === 'running' || r.state === 'finished') { if (d.last) return [d.last.lon, d.last.lat]; }
     return d.latest ? [d.latest.lon, d.latest.lat] : null;
   }
@@ -509,8 +527,9 @@
       const L = d.last;
       $('dist').textContent = (L.d / 1000).toFixed(2);
       setT('avg', fmtPace(d.avgPace));
-      setT('cur', d.curPace === null ? '停止中' : fmtPace(d.curPace));
-      setT('spd', d.curSpeed == null ? '–' : d.curSpeed.toFixed(1));
+      const inTunnel = !!tunnelEst(); // 隧道裡沒有新位置，不要誤顯示「停止中」
+      setT('cur', inTunnel ? '–' : d.curPace === null ? '停止中' : fmtPace(d.curPace), inTunnel ? '隧道中' : '近 1 分鐘');
+      setT('spd', inTunnel || d.curSpeed == null ? '–' : d.curSpeed.toFixed(1));
       setT('ele', L.ele == null ? '–' : Math.round(L.ele), c && c.hasEle ? '公尺（賽道）' : '公尺（GPS）');
       setT('batt', d.batt == null ? '–' : Math.round(d.batt), d.batt != null && d.batt < 20 ? '% · 電量偏低' : '%');
       setT('mov', fmtDur(d.movingMs), '停下 ' + fmtDur(Math.max(0, d.totalMs - d.movingMs)));
@@ -556,6 +575,7 @@
       if (r.state === 'finished') t = r.mode === 'race' && !RT.autoEnded(r) ? '已完賽' : '已結束';
       else if (r.state === 'cancelled') t = '已取消';
       else if (r.state === 'ready') t = '尚未開始';
+      else if (tunnelEst()) { s = 'lag'; t = '通過隧道中・約 ' + Math.max(1, Math.round(tunnelEst().age / 60)) + ' 分鐘'; }
       else if (age < LIVE_SEC) { s = 'live'; t = r.state === 'waiting' ? '即時・會場中' : '即時・' + fmtAgo(age); }
       else if (age < STALE_SEC) { s = 'lag'; t = '訊號延遲・' + fmtAgo(age); }
       else if (isFinite(age)) { s = 'lag'; t = '最後定位 ' + fmtAgo(age); }
@@ -584,7 +604,13 @@
         $('waitNote').innerHTML = (gun ? '官方鳴槍 ' + fmtClock(gun) + note + '。' : '') + esc(r.name) + ' 跨過起跑線後會自動開始計時<br>（分梯次起跑也會以本人跨線的時間計算）';
       }
       const lastTs = r.lastTs || (d && d.latest && d.latest.ts);
-      $('updated').textContent = lastTs ? '跑者最後定位：' + fmtClock(lastTs) + '（' + fmtAgo((Date.now() - lastTs) / 1000) + '）' : '已連線，等待跑者的第一筆定位';
+      const est = tunnelEst();
+      if (runnerMk) {
+        const el = runnerMk.getElement();
+        if (est || el.classList.contains('est')) { el.classList.toggle('est', !!est); const p = runnerPos(); if (p) runnerMk.setLngLat(p); }
+      }
+      if (est) $('updated').textContent = '正在通過' + (est.t.name || '隧道') + '（約 ' + ((est.t.to - est.t.from) / 1000).toFixed(1) + ' km），隧道內收不到 GPS，出隧道後恢復更新；地圖上的位置是依配速推估';
+      else $('updated').textContent = lastTs ? '跑者最後定位：' + fmtClock(lastTs) + '（' + fmtAgo((Date.now() - lastTs) / 1000) + '）' : '已連線，等待跑者的第一筆定位';
     } else if (!state.fatal) $('updated').textContent = state.lastOk ? '已連線' : '連線中…';
     renderStatus();
   }

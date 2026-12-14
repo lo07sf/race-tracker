@@ -92,7 +92,11 @@
       "finish": "萬里翡翠灣（太平洋建設第二停車場）",
       "file": "course/wjs2027_42k.gpx",
       "source": "https://wanjinshi-marathon.com.tw/%e7%ab%b6%e8%b3%bd%e8%b7%af%e7%b7%9a/",
-      "note": "依官方路線說明與路線圖繪製"
+      "note": "依官方路線說明與路線圖繪製",
+      "tunnels": [
+        { "from": 400, "to": 1552, "name": "萬里隧道" },
+        { "from": 40643, "to": 41795, "name": "萬里隧道" }
+      ]
     }
   ]
 }

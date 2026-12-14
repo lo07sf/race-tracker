@@ -76,6 +76,11 @@
     const a = cp[lo], b = cp[hi], t = b.d > a.d ? Math.max(0, Math.min(1, (d - a.d) / (b.d - a.d))) : 0;
     return { lat: a.lat + (b.lat - a.lat) * t, lon: a.lon + (b.lon - a.lon) * t, ele: a.ele == null || b.ele == null ? null : a.ele + (b.ele - a.ele) * t, i: lo };
   }
+  // 賽道上收不到 GPS 的路段（courses.json 的 tunnels，公尺）：d 在 [from - pad, to + pad] 內 → 回傳該路段
+  function tunnelAt(course, d, pad) {
+    const k = pad || 0;
+    return (course && course.tunnels || []).find((t) => d >= t.from - k && d <= t.to + k) || null;
+  }
   // 去掉精度差、瞬移的飄點
   function cleanPoints(points, from, to) {
     const pts = Array.from(points).filter((p) => p && isFinite(p.lat) && isFinite(p.lon) && p.ts >= from && p.ts <= to).sort((a, b) => a.ts - b.ts);
@@ -92,7 +97,7 @@
   function trackPoints(runner, clean, course) {
     const out = [];
     const gun = runner && runner.course && runner.course.gun;
-    let prog = 0, anchor = null;
+    let prog = 0, progTs = 0, anchor = null;
     clean.forEach((p, i) => {
       if (course) {
         if (i === 0) {
@@ -100,10 +105,17 @@
           const reach = gun && p.ts > gun ? (p.ts - gun) / 1000 * MAX_SPEED_MS + 1500 : 1500;
           const q = project(course, p, 0, Math.max(1500, reach));
           prog = q && q.off < OFF_COURSE_M ? q.d : 0;
+          progTs = p.ts;
         } else {
-          const prev = clean[i - 1], dt = (p.ts - prev.ts) / 1000;
+          const prev = clean[i - 1], before = prog;
+          // 搜尋範圍＝這段時間最多跑多遠；在隧道附近時從「最後一次真的前進」起算（中間的飄點都被丟掉了）
+          const near = tunnelAt(course, prog, 100);
+          const dt = (p.ts - (near ? progTs : prev.ts)) / 1000;
           const q = project(course, p, prog - 100, prog + Math.max(300, dt * MAX_SPEED_MS + 100));
-          if (q && q.off < OFF_COURSE_M) prog = Math.max(prog, q.d); else prog += hav(prev, p);
+          // 隧道裡收不到 GPS：落在隧道路段、或在隧道附近偏離賽道的點多半是飄點 → 都不算，出隧道的點進來再一次補上
+          if (q && q.off < OFF_COURSE_M) { if (!tunnelAt(course, q.d)) prog = Math.max(prog, q.d); }
+          else if (!near) prog += hav(prev, p);
+          if (prog > before) progTs = p.ts;
         }
         prog = Math.min(prog, course.total);
       } else {
@@ -118,9 +130,9 @@
     if (course && runner && runner.state === 'finished' && runner.reason === 'auto' && out.length) out[out.length - 1].d = course.total;
     return out;
   }
-  // 被系統自動結束（15 分鐘沒新位置／超過 6 小時上限）→ 不算完賽，不顯示「完賽！」和獎牌距離
+  // 被系統自動結束（20 分鐘沒新位置／超過 6 小時上限）→ 不算完賽，不顯示「完賽！」和獎牌距離
   const autoEnded = (r) => !!r && (r.reason === 'timeout' || r.reason === 'limit');
-  const AUTO_END_WHY = { timeout: '超過 15 分鐘沒有新位置，自動結束', limit: '超過 6 小時，自動結束' };
+  const AUTO_END_WHY = { timeout: '超過 20 分鐘沒有新位置，自動結束', limit: '超過 6 小時，自動結束' };
   // 移動時間與平均配速（觀看頁、設定頁、成績圖片共用，數字才會一致）
   // 平均配速＝總時間 ÷ 距離，停下休息的時間照算（使用者決定，12/9）；移動時間只拿來顯示「停下 X 分」
   const MOVING_MS = 0.6; // 低於這個速度（約 28 分/公里）視為停下
@@ -149,7 +161,9 @@
     }
     const pts = await gpxCache[info.id];
     const raw = buildCourse(pts);
-    return buildCourse(pts, info.official_m ? info.official_m / raw.total : 1);
+    const c = buildCourse(pts, info.official_m ? info.official_m / raw.total : 1);
+    c.tunnels = Array.isArray(info.tunnels) ? info.tunnels.filter((t) => t && t.to > t.from) : [];
+    return c;
   }
   function courseLabel(c) {
     const short = { '全程馬拉松 42K': '全程 42K', '半程馬拉松 21K': '半程 21K', '挑戰組 12K': '挑戰組 12K' }[c.distance] || c.distance;
@@ -293,7 +307,7 @@
   }
 
   window.RT = {
-    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, cleanPoints, trackPoints, paceStats, autoEnded, AUTO_END_WHY, parseGPX, loadCourses, loadCourseGeo, courseLabel,
+    C, apiPost, apiGet, errText, hav, buildCourse, project, courseAt, tunnelAt, cleanPoints, trackPoints, paceStats, autoEnded, AUTO_END_WHY, parseGPX, loadCourses, loadCourseGeo, courseLabel,
     fmtPace, fmtDur, fmtClock, fmtClockS, fmtDate, fmtAgo, esc, avatarTag, finishBadge, fpKind, fpSvg, fpCard, FP_NAME, siteBase, viewerUrl, trackUrl, ownTracksConfigUrl, copyText
   };
 })();

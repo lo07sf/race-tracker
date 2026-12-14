@@ -118,6 +118,7 @@ for key, r in routes.items():
                   "official_m": official, "measured_m": round(measured), "gain_m": round(gain),
                   "start": m["start"], "finish": m["finish"], "file": f"course/{fn}",
                   "source": SRC[key[:3]], "note": "依官方路線說明與路線圖繪製"})
+    if r.get("tunnels"): index[-1]["tunnels"] = r["tunnels"]  # 收不到 GPS 的路段（見 wanjinshi.py）
     print(f"{key}: {len(pts)} 點, 量測 {measured/1000:.2f} km / 官方 {official/1000:.4g} km, 海拔 {min(ev):.0f}–{max(ev):.0f} m, 累積爬升約 {gain:.0f} m")
 
 json.dump({"generated": time.strftime("%Y-%m-%d"), "courses": index}, open(os.path.join(OUT, "courses.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)

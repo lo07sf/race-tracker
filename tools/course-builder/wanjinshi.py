@@ -100,7 +100,9 @@ def main():
         d, off = dist_at_nearest(out, h)
         print(f"  {lab}: {d/1000:.2f} km（偏 {off:.0f} m）")
     print(f"  折返點 {out[-1][0]:.5f},{out[-1][1]:.5f}；全程 {length(full)/1000:.3f} km")
-    json.dump({"wjs2027_42k": {"pts": full, "target": OFFICIAL, "flat": flat}}, open(os.path.join(HERE, "routes_wjs.json"), "w", encoding="utf-8"))
+    # tunnels：收不到 GPS 的路段（公尺，官方距離），觀看頁用來過濾飄點、顯示「通過隧道中」
+    tunnels = [{"from": round(a), "to": round(b), "name": "萬里隧道"} for a, b in flat]
+    json.dump({"wjs2027_42k": {"pts": full, "target": OFFICIAL, "flat": flat, "tunnels": tunnels}}, open(os.path.join(HERE, "routes_wjs.json"), "w", encoding="utf-8"))
 
 
 if __name__ == "__main__":

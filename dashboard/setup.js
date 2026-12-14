@@ -432,8 +432,8 @@
       <div class="race-top"><b>${free ? '自由跑・進行中' : '比賽進行中'}</b>${racePill(ls, lt)}</div>
       ${statsHtml([[s.dist.toFixed(2), '公里'], [fmtDur(s.el), '經過時間'], [fmtPace(s.pace), '平均配速']])}
       <button class="btn finish big" type="button" data-act="finish">${ICON('flag')}${free ? '結束・停止分享' : '我完賽了・停止分享'}</button>
-      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時，中途停下休息也照算，直到按「結束」。<br>忘了按結束也沒關係：超過 15 分鐘沒有新位置會自動結束。'
-        : '忘了按也沒關係：抵達終點會自動標記完賽；超過 15 分鐘沒有新位置也會自動結束。'}</p>
+      <p class="auto-note">${free ? '按下「開始」的那一刻就開始計時，中途停下休息也照算，直到按「結束」。<br>忘了按結束也沒關係：超過 20 分鐘沒有新位置會自動結束。'
+        : '忘了按也沒關係：抵達終點會自動標記完賽；超過 20 分鐘沒有新位置也會自動結束。'}</p>
     </section>`;
       see = free ? '朋友目前看得到你的即時位置與速度' : '朋友目前看得到你的即時位置';
     } else if (r.state === 'finished') {

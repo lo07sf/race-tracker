@@ -222,6 +222,10 @@ input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
 .finish-pin { font-size: 22px; line-height: 22px; }
 .runner { position: relative; width: 46px; height: 46px; }
 .runner .rm-ring { position: absolute; inset: 0; border-radius: 50%; background: var(--surface-1); box-shadow: 0 0 0 3px var(--series-1), 0 3px 10px rgba(0,0,0,.35); padding: 3px; }
+.runner.est .rm-ring { opacity: .6; box-shadow: 0 0 0 3px var(--series-1), 0 3px 10px rgba(0,0,0,.2); }
+.runner.est .rm-halo { animation: rmPulse 1.6s ease-in-out infinite; }
+@keyframes rmPulse { 0%, 100% { opacity: .12; } 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .runner.est .rm-halo { animation: none; } }
 .runner .rm-halo { position: absolute; inset: -10px; border-radius: 50%; background: var(--series-1); opacity: .22; }
 .runner .rm-tip { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); border: 7px solid transparent; border-top-color: var(--series-1); border-bottom: 0; }
 .legend { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-secondary); padding: 6px 14px 0; }
