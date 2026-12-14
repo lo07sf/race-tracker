@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成績分享圖・地圖底紋模擬</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+<style>
+  .finish-badge { position: relative; width: var(--fb); height: var(--fb); }
+  .finish-badge .av-ring { width: 100%; height: 100%; border-radius: 50%; border: 2.5px solid #000; box-shadow: 3px 3px 0 #000; overflow: hidden; box-sizing: border-box; }
+  .finish-badge .av-ring img, .finish-badge .av-ring svg { width: 100%; height: 100%; display: block; }
+  .finish-badge .medal-svg { position: absolute; width: 58%; height: 58%; left: 50%; bottom: -30%; transform: translateX(-50%) rotate(-6deg); }
+  body { background: #ddd8c4; padding: 24px; font-family: 'Huninn', system-ui, sans-serif; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .note { font-size: 13px; color: #555; margin: 0 0 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; margin-bottom: 28px; }
+  .wrap { display: flex; flex-direction: column; gap: 8px; }
+  .wrap > p { margin: 0; font-size: 14px; font-weight: 700; }
+
+  /* 分享圖本體：CSS 360×640，輸出 ×3 ＝ 1080×1920 */
+  .shot, .shot * { box-sizing: border-box; }
+  .shot { position: relative; overflow: hidden; width: 360px; height: 640px; color: #000; font-family: 'Huninn', system-ui, sans-serif;
+    --ink: #000; --paper: #fdf8e1; --mapbg: #fff; --y: #fcea2b; --b: #61b2e4; --g: #b1cc33; background: var(--paper); }
+  .sb { border: 2.5px solid var(--ink); border-radius: 14px; box-shadow: 3px 3px 0 var(--ink); background: #fff; }
+  .num { font-variant-numeric: tabular-nums; }
+  .lbl { font-size: 10px; color: #4d4d4d; }
+  .route { width: 100%; height: 100%; display: block; }
+  .route path.done { fill: none; stroke: var(--b); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+  .route path.seg { fill: none; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+  .route path.halo { fill: none; stroke: #000; stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
+  .route .km circle { fill: var(--y); stroke: #000; stroke-width: 1.6; }
+  .route .km text { font-size: 7px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+  .route .st { fill: #2e8b2e; stroke: #000; stroke-width: 1.6; }
+  .route .ui { font-size: 8px; font-weight: 700; fill: var(--ink); }
+  .route .ui-ink { stroke: var(--ink); }
+
+  .head { position: absolute; left: 20px; right: 20px; text-align: center; }
+  .head .ev { font-size: 13px; color: #4d4d4d; } .head h2 { margin: 2px 0 0; font-size: 24px; }
+  .map { position: absolute; left: 20px; right: 20px; padding: 0; background: var(--mapbg); border-color: transparent !important; box-shadow: none !important; }
+  .map .ring { position: absolute; left: -2.5px; top: -2.5px; width: 320px; overflow: visible; pointer-events: none; }
+  .map .route { border-radius: 12px; }
+  .badge { position: absolute; left: 50%; transform: translateX(-50%); }
+  .big { position: absolute; left: 0; right: 0; text-align: center; }
+  .big .t { font-size: 52px; font-weight: 700; line-height: 1; }
+  .tiles { position: absolute; left: 20px; right: 20px; top: 556px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .tiles > div { padding: 7px 8px; text-align: center; border-radius: 12px; }
+  .tiles b { display: block; font-size: 18px; }
+  .t1 { background: var(--y); } .t2 { background: var(--b); } .t3 { background: var(--g); }
+
+  /* 深色（深海探險） */
+  .D { --paper: #16202e; --mapbg: #213046; --ink: #fff; color: #fff; }
+  .D .head .ev, .D .lbl { color: #c9ccd4; }
+  .D .sb { box-shadow: 3px 3px 0 #000; }
+  .D .t1 { background: #92d3f5; color: #000; } .D .t2 { background: #61b2e4; color: #000; } .D .t3 { background: #fcea2b; color: #000; }
+  .D .t1 .lbl, .D .t2 .lbl, .D .t3 .lbl { color: #000; }
+  .D .route .km circle { fill: #92d3f5; }
+  .D .route path.halo { stroke: #0b111b; }
+  .D .finish-badge .av-ring { border-color: #fff; box-shadow: 3px 3px 0 #000; }
+</style>
+</head>
+<body>
+<h1>成績分享圖・地圖底紋模擬</h1>
+<p class="note">外框都是腳印。左：A＋B（框高跟著路線形狀＋方格紙、指北針、比例尺）；右：再加 C（軌跡依每公里配速上色）。配速是假的，路線是真的臺北馬全馬 GPX。</p>
+<div class="row" id="light"></div>
+<div class="row" id="dark"></div>
+
+<script src="../../icons.js"></script>
+<script src="../../config.js"></script>
+<script src="../../avatars.js"></script>
+<script src="../../common.js"></script>
+<script>
+(async function () {
+  const RT = window.RT;
+  const D = { event: '2026 臺北馬拉松・全馬', date: '2026/12/20', km: '42.195', time: '3:58:21', pace: '5\'39"', fast: '5\'12"' };
+  const geo = await RT.loadCourseGeo({ id: 'tpe42', file: '../../course/tpe2026_42k.gpx' });
+  const pts = geo.pts;
+
+  // 假的每公里配速（分/公里）：前段穩、第 7 公里最快、30K 後撞牆
+  const kmPace = Array.from({ length: 43 }, (_, i) => 5.55 + 0.18 * Math.sin(i / 3.2) + (i > 30 ? (i - 30) * 0.05 : 0) - (i === 6 ? 0.35 : 0));
+  const sorted = kmPace.slice().sort((a, b) => a - b), q1 = sorted[14], q2 = sorted[28];
+  const PACE_C = { fast: '#b1cc33', mid: '#61b2e4', slow: '#f4aa41' };
+  const paceCls = (v) => (v <= q1 ? 'fast' : v <= q2 ? 'mid' : 'slow');
+
+  const fpInner = (id, ink, cut) => RT.fpCard(id, 72, ink, cut).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  function dense(P) {
+    const out = [P[0]];
+    for (let i = 1; i < P.length; i++) {
+      const [ax, ay] = P[i - 1], [bx, by] = P[i], L = Math.hypot(bx - ax, by - ay), n = Math.floor(L);
+      for (let k = 1; k <= n; k++) out.push([ax + (bx - ax) * k / L, ay + (by - ay) * k / L]);
+    }
+    return out;
+  }
+  function walk(P, step, size, off, inner, start) {
+    const Q = dense(P), k = size / 72;
+    let s = '', n = 0;
+    for (let i = start || Math.round(step / 2); i < Q.length; i += step, n++) {
+      const a = Q[Math.max(0, i - 4)], b = Q[Math.min(Q.length - 1, i + 4)];
+      const ux = b[0] - a[0], uy = b[1] - a[1], L = Math.hypot(ux, uy) || 1;
+      const left = n % 2 === 0, sg = left ? 1 : -1;
+      const x = Q[i][0] + sg * uy / L * off, y = Q[i][1] - sg * ux / L * off;
+      const ang = Math.atan2(uy, ux) * 180 / Math.PI + 90;
+      s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(0)}) scale(${left ? k : -k} ${k}) translate(-36 -36)">${inner}</g>`;
+    }
+    return s;
+  }
+  function roundRect(x0, y0, x1, y1, r) {
+    const P = [], arc = (cx, cy, a0) => { for (let i = 0; i <= 8; i++) { const a = (a0 + i * 90 / 8) * Math.PI / 180; P.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } };
+    arc(x0 + r, y0 + r, 180); arc(x1 - r, y0 + r, 270); arc(x1 - r, y1 - r, 0); arc(x0 + r, y1 - r, 90); P.push(P[0]);
+    return P;
+  }
+
+  // 路線外框（投影後的長寬）
+  const kx = Math.cos(pts[0].lat * Math.PI / 180);
+  let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
+  pts.forEach((p) => { bx0 = Math.min(bx0, p.lon * kx); bx1 = Math.max(bx1, p.lon * kx); by0 = Math.min(by0, p.lat); by1 = Math.max(by1, p.lat); });
+
+  const W = 320, PAD = 20, PADB = 46;  // 下緣留給頭像獎牌、比例尺、圖例
+  // A：框高跟著路線形狀（最矮 150、最高 262）
+  const fitS = (W - 2 * PAD) / (bx1 - bx0);
+  const MAPH = Math.round(Math.max(150, Math.min(262, (by1 - by0) * fitS + PAD + PADB)));
+
+  function niceScale(pxPerM) {
+    for (const m of [200, 500, 1000, 2000, 5000, 10000]) if (m * pxPerM >= 40) return m;
+    return 10000;
+  }
+
+  function mapSvg(dark, withPace, uid) {
+    const w = W, h = MAPH;
+    const s = Math.min((w - 2 * PAD) / (bx1 - bx0), (h - PAD - PADB) / (by1 - by0));
+    const ox = (w - (bx1 - bx0) * s) / 2, oy = PAD + ((h - PAD - PADB) - (by1 - by0) * s) / 2;
+    const X = (p) => ox + (p.lon * kx - bx0) * s, Y = (p) => oy + (by1 - p.lat) * s;
+    const f = (v) => v.toFixed(1);
+    const st = Math.max(1, Math.floor(pts.length / 500));
+    const sel = pts.filter((_, i) => i % st === 0 || i === pts.length - 1);
+    const d = sel.map((p, i) => (i ? 'L' : 'M') + f(X(p)) + ' ' + f(Y(p))).join('');
+
+    // B：方格紙
+    const gridC = dark ? '#2c3e5a' : '#dde9f3';
+    let svg = `<svg class="route" viewBox="0 0 ${w} ${h}"><defs><pattern id="g${uid}" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="${gridC}" stroke-width="1"/></pattern></defs>` +
+      `<rect width="${w}" height="${h}" fill="url(#g${uid})"/>`;
+
+    // 軌跡
+    svg += `<path class="halo" d="${d}"/>`;
+    if (withPace) {
+      // C：每公里一段，依配速上色
+      let cur = [], km = 0;
+      const flush = () => { if (cur.length > 1) svg += `<path class="seg" stroke="${PACE_C[paceCls(kmPace[km])]}" d="${cur.map((p, i) => (i ? 'L' : 'M') + f(X(p)) + ' ' + f(Y(p))).join('')}"/>`; };
+      sel.forEach((p) => { const k = Math.min(42, Math.floor(p.d / 1000)); if (k !== km) { cur.push(p); flush(); cur = [p]; km = k; } else cur.push(p); });
+      flush();
+    } else svg += `<path class="done" d="${d}"/>`;
+
+    for (let m = 5; m * 1000 < geo.total; m += 5) { const p = RT.courseAt(geo, m * 1000); svg += `<g class="km"><circle cx="${f(X(p))}" cy="${f(Y(p))}" r="6"/><text x="${f(X(p))}" y="${f(Y(p))}">${m}</text></g>`; }
+    const a = pts[0], b = pts[pts.length - 1];
+    svg += `<circle class="st" cx="${f(X(a))}" cy="${f(Y(a))}" r="5"/><text x="${f(X(b))}" y="${f(Y(b) - 9)}" font-size="12" text-anchor="middle">🏁</text>`;
+
+    // B：指北針（左上）
+    const paper = dark ? '#16202e' : '#fff';
+    svg += `<g transform="translate(24 26)"><circle r="12" fill="${paper}" class="ui-ink" stroke-width="2"/>` +
+      `<path d="M0 -9 L4 0 L-4 0 Z" fill="#d22f27" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/>` +
+      `<path d="M0 9 L4 0 L-4 0 Z" fill="${dark ? '#c9ccd4' : '#fff'}" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/>` +
+      `<text class="ui" y="-15" text-anchor="middle">N</text></g>`;
+
+    // B：比例尺（右下）
+    const pxPerM = s / 111320, m = niceScale(pxPerM), L = m * pxPerM;
+    const sx = w - 16 - L, sy = h - 20;
+    svg += `<g><rect x="${f(sx)}" y="${sy}" width="${f(L / 2)}" height="5" fill="${dark ? '#fff' : '#000'}" class="ui-ink" stroke-width="1.2"/>` +
+      `<rect x="${f(sx + L / 2)}" y="${sy}" width="${f(L / 2)}" height="5" fill="${paper}" class="ui-ink" stroke-width="1.2"/>` +
+      `<text class="ui" x="${f(sx + L / 2)}" y="${sy - 4}" text-anchor="middle">${m >= 1000 ? m / 1000 + ' km' : m + ' m'}</text></g>`;
+
+    // C：配速圖例（左下）
+    if (withPace) {
+      svg += `<g transform="translate(16 ${h - 22})">` + [['fast', '快'], ['mid', '中'], ['slow', '慢']].map(([c, t], i) =>
+        `<rect x="${i * 30}" y="0" width="12" height="7" rx="3.5" fill="${PACE_C[c]}" stroke="#000" stroke-width="1"/><text class="ui" x="${i * 30 + 15}" y="6.5">${t}</text>`).join('') + '</g>';
+    }
+    return svg + '</svg>';
+  }
+
+  function card(dark, avatar, withPace, uid) {
+    const runner = { name: '小明', avatar };
+    // 直向排版：框變矮時，多出來的高度平均分給上方和時間上下
+    // 整組（標題→地圖→頭像→時間→數據）在 640 高裡上下置中
+    const total = 62 + 14 + MAPH + 76 + 16 + 72 + 22 + 60;
+    const headTop = Math.max(20, (640 - total) / 2), mapTop = headTop + 62 + 14;
+    const badgeTop = mapTop + MAPH - 50, badgeBot = badgeTop + 126;
+    const timeTop = badgeBot + 16, tilesTop = timeTop + 72 + 22;
+    const ring = `<svg class="ring" style="height:${MAPH}px" viewBox="0 0 320 ${MAPH}">${walk(roundRect(1.5, 1.5, 318.5, MAPH - 1.5, 16), 19, 14, 3.4, fpInner(avatar, dark ? '#fff' : '#000', dark ? '#16202e' : '#fdf8e1'), 6)}</svg>`;
+    return `<div class="shot ${dark ? 'D' : ''}">
+      <div class="head" style="top:${headTop}px"><div class="ev">${D.event}・${D.date}</div><h2>${runner.name} 完賽！</h2></div>
+      <div class="map sb" style="top:${mapTop}px;height:${MAPH}px">${mapSvg(dark, withPace, uid)}${ring}</div>
+      <div class="badge" style="top:${badgeTop}px">${RT.finishBadge(runner, 96, '42K')}</div>
+      <div class="big" style="top:${timeTop}px"><div class="t num">${D.time}</div><div class="lbl">完賽時間</div></div>
+      <div class="tiles" style="top:${tilesTop}px"><div class="sb t1"><span class="lbl">距離</span><b class="num">${D.km}</b></div>
+        <div class="sb t2"><span class="lbl">平均配速</span><b class="num">${D.pace}</b></div>
+        <div class="sb t3"><span class="lbl">最快一公里</span><b class="num">${D.fast}</b></div></div></div>`;
+  }
+  const row = (dark, avatar) =>
+    `<div class="wrap"><p>A＋B・${dark ? '深色' : '淺色'}</p>${card(dark, avatar, false, (dark ? 'd' : 'l') + '1')}</div>` +
+    `<div class="wrap"><p>A＋B＋C 配速上色・${dark ? '深色' : '淺色'}</p>${card(dark, avatar, true, (dark ? 'd' : 'l') + '2')}</div>`;
+  document.getElementById('light').innerHTML = row(false, 'cheetah');
+  document.getElementById('dark').innerHTML = row(true, 'corgi');
+  document.body.dataset.ready = '1';
+})();
+</script>
+</body>
+</html>

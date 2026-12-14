@@ -321,8 +321,9 @@
     let useMap = !!o.course; // 比賽：賽道本來就公開 → 預設地圖；自由跑：預設方格紙（不露出住家附近）
     const mapCache = {};
     let blob = null, url = null, seq = 0;
-    const d0 = new Date(r.startedAt);
-    const fname = '成績_' + d0.getFullYear() + String(d0.getMonth() + 1).padStart(2, '0') + String(d0.getDate()).padStart(2, '0') + '.png';
+    // 檔名用「按下載／分享當下」的日期時間（到秒）：同一天下載第二次、換主題再下載都不會撞名覆蓋
+    const p2 = (n) => String(n).padStart(2, '0');
+    const fname = () => { const t = new Date(); return '成績_' + t.getFullYear() + p2(t.getMonth() + 1) + p2(t.getDate()) + '_' + p2(t.getHours()) + p2(t.getMinutes()) + p2(t.getSeconds()) + '.png'; };
 
     const host = document.createElement('div');
     host.innerHTML = `<div class="sheet-bg"><div class="sheet share-sheet" role="dialog" aria-modal="true" aria-label="成績圖片">
@@ -358,7 +359,7 @@
     }
     function download() {
       if (!url) return;
-      const a = document.createElement('a'); a.href = url; a.download = fname;
+      const a = document.createElement('a'); a.href = url; a.download = fname();
       document.body.appendChild(a); a.click(); a.remove();
     }
     host.addEventListener('click', async (e) => {
@@ -369,7 +370,7 @@
       const act = e.target.closest('[data-a]');
       if (!act || !blob) return;
       if (act.dataset.a === 'dl') { download(); return; }
-      const file = new File([blob], fname, { type: 'image/png' });
+      const file = new File([blob], fname(), { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ files: [file] }); } catch (err) { if (err.name !== 'AbortError') download(); }
       } else download();
