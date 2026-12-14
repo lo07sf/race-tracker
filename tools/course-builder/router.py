@@ -128,6 +128,9 @@ class Graph:
             n = self.resolve(wp, prev)
             if prev is None:
                 seq = [n]
+            elif wp.get("direct"):  # 地圖資料缺連接（例如橋面與下方河濱之間的坡道）→ 直線補上
+                seq.append(n)
+                total += hav(self.nodes[prev], self.nodes[n])
             else:
                 p, d = self.path(prev, n, wp.get("via", ()), wp.get("avoid", ()))
                 seq += p[1:]

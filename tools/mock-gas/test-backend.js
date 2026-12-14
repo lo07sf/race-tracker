@@ -22,14 +22,23 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   console.log('2. 比賽模式：建立 → 開始 → 等待 → 跨線起跑 → 抵達終點自動完賽');
   const reg = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: course('tpe2026_42k', S, F, 42195, Date.now() - 3600e3) });
   check('register ok、state=ready、10 碼編號', reg.ok && reg.runner.state === 'ready' && /^[a-z2-9]{10}$/.test(reg.id), reg);
-  const again = await post('', { action: 'register', name: ' 小明 ', birthday: '1990-05-12', avatar: 'cheetah', course: null });
-  check('同名同生日 → 同編號、同 token', again.id === reg.id && again.token === reg.token, again);
+  const again = await post('', { action: 'register', name: ' 小明 ', birthday: '1990-05-12', avatar: 'cheetah', course: null, token: reg.token });
+  check('同名同生日＋帶原金鑰 → 同編號、同 token', again.id === reg.id && again.token === reg.token, again);
+  const other = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: null });
+  check('同名同生日但沒帶金鑰 → 同編號、換新 token', other.id === reg.id && other.token && other.token !== reg.token, other);
+  check('換新後舊 token 失效', (await post('', { action: 'start', id: reg.id, token: reg.token })).error === 'unauthorized');
   // 時間軸：鳴槍 4 小時前；會場等待＋前 10 km 在 148～90 分鐘前；後 33 km（6.7 m/s，低於 9 m/s 上限）在 83～1 分鐘前
-  const reg2 = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: course('tpe2026_42k', S, F, 42195, Date.now() - 4 * 3600e3) });
+  const reg2 = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: course('tpe2026_42k', S, F, 42195, Date.now() - 4 * 3600e3), token: other.token });
   const { id, token } = reg2;
   check('錯誤 token 不能開始', (await post('', { action: 'start', id, token: 'x' })).error === 'unauthorized');
   const st = await post('', { action: 'start', id, token });
   check('開始 → waiting', st.runner.state === 'waiting', st);
+  const steal = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: null });
+  check('分享進行中，別支手機（沒金鑰）註冊 → in_use、拿不到 token', steal.error === 'in_use' && !steal.token, steal);
+  const steal2 = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: null, token: 'guess' });
+  check('分享進行中，亂猜金鑰 → in_use', steal2.error === 'in_use', steal2);
+  const mineAgain = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'cheetah', course: null, token });
+  check('分享進行中，同一支手機（帶原金鑰）→ 接續、token 不變', mineAgain.ok && mineAgain.resumed && mineAgain.token === token, mineAgain);
   check('ready 時讀取不回位置點', (await get('?r=' + id)).points.length === 0);
   await sim({ u: id, t: 'wrongtoken', file: 'tpe2026_42k.gpx', to: 2000, end: Date.now() - 3600e3 });
   check('錯誤 token 的位置不寫入', (await get('?r=' + id)).points.length === 0);
@@ -54,7 +63,13 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   check('「按錯了」恢復 → running', rs.runner && rs.runner.state === 'running', rs);
   check('手動完賽 → finished（manual）', (await post('', { action: 'finish', id, token })).runner.reason === 'manual');
   const rr = await post('', { action: 'register', name: '小明', birthday: '1990-05-12', avatar: 'turtle', course: null });
-  check('完賽後重新建立 → 新 session、自由跑、token 不變', rr.runner.sess === reg2.runner.sess + 1 && rr.runner.mode === 'free' && rr.token === token, rr.runner);
+  check('完賽後重新建立 → 新 session、自由跑、換新 token', rr.runner.sess === reg2.runner.sess + 1 && rr.runner.mode === 'free' && rr.token !== token, rr.runner);
+  const pt = () => [{ _type: 'location', tst: Math.floor(Date.now() / 1000), lat: 25.03, lon: 121.56, acc: 5, batt: 80 }];
+  await post('?u=' + id + '&t=' + token, pt());
+  check('舊 token 送來的位置不再收', !(await get('?r=' + id + '&meta=1')).runner.lastTs);
+  await post('?u=' + id + '&t=' + rr.token, pt());
+  check('新 token 送來的位置照收', !!(await get('?r=' + id + '&meta=1')).runner.lastTs);
+  check('回傳的跑者資料沒有經緯度', !('lastLat' in rr.runner) && !('lastLon' in rr.runner), Object.keys(rr.runner));
   check('新 session 看不到舊位置', (await get('?r=' + id + '&after=1')).points.length === 0);
 
   console.log('2b. 起跑偵測保險');
@@ -178,6 +193,41 @@ const check = (name, cond, extra) => { console.log((cond ? '  ✓ ' : '  ✗ ') 
   }
   check('名字中間有 = 可以（A=B）', (await post('', { action: 'register', name: 'A=B', birthday: '1990-01-01' })).ok);
   check('賽道 id 不是英數底線 → bad_course', (await post('', { action: 'register', name: 'X1', birthday: '1990-01-01', course: course('=N2', S, F, 42195, Date.now()) })).error === 'bad_course');
+
+  console.log('7f. 時間上限：跑步 6 小時、等待起跑 6 小時、沒按開始 30 分鐘');
+  const H6 = 6 * 3600e3;
+  const M = await post('', { action: 'register', name: '上限測試', birthday: '2000-01-05', avatar: 'cat', course: null });
+  await post('', { action: 'start', id: M.id, token: M.token });
+  await post('?u=' + M.id + '&t=' + M.token, [loc(Date.now() - 1000, 0)]);
+  check('剛開始 → running', (await get('?r=' + M.id)).runner.state === 'running');
+  await fetch(BASE + '/mock/age?id=' + M.id + '&ms=' + (H6 + 60e3) + '&keys=started_at');
+  await post('?u=' + M.id + '&t=' + M.token, [loc(Date.now() + 1000, 0.001)]); // 手機還一直在送
+  g = await get('?r=' + M.id + '&after=1');
+  check('開始超過 6 小時、手機還在送點 → 自動結束（limit）', g.runner.state === 'finished' && g.runner.reason === 'limit', g.runner);
+  check('結束時間＝開始＋6 小時', g.runner.finishedAt - g.runner.startedAt === H6, g.runner.finishedAt - g.runner.startedAt);
+  await post('?u=' + M.id + '&t=' + M.token, [loc(Date.now() + 3000, 0.002)]);
+  check('limit 結束後再收到新位置 → 不會自動恢復', (await get('?r=' + M.id)).runner.state === 'finished');
+  const M2 = await post('', { action: 'register', name: '上限讀取', birthday: '2000-01-06', avatar: 'cat', course: null });
+  await post('', { action: 'start', id: M2.id, token: M2.token });
+  await post('?u=' + M2.id + '&t=' + M2.token, [loc(Date.now() - 1000, 0)]);
+  await fetch(BASE + '/mock/age?id=' + M2.id + '&ms=' + (H6 + 60e3) + '&keys=started_at');
+  check('開始超過 6 小時、沒有新點 → 讀取時自動結束（limit）', (await get('?r=' + M2.id)).runner.reason === 'limit');
+  const W = await post('', { action: 'register', name: '等太久', birthday: '2000-01-07', avatar: 'cat', course: course('tpe2026_42k', S, F, 42195, Date.now() - H6 - 60e3) });
+  await post('', { action: 'start', id: W.id, token: W.token });
+  g = await get('?r=' + W.id);
+  check('鳴槍超過 6 小時還在等待起跑 → 自動結束（limit）', g.runner.state === 'finished' && g.runner.reason === 'limit', g.runner);
+  const W2 = await post('', { action: 'register', name: '提早到', birthday: '2000-01-08', avatar: 'cat', course: course('tpe2026_42k', S, F, 42195, Date.now() + 3600e3) });
+  await post('', { action: 'start', id: W2.id, token: W2.token });
+  await fetch(BASE + '/mock/age?id=' + W2.id + '&ms=' + 10 * 3600e3 + '&keys=created');
+  check('鳴槍前（前一晚就建立）→ 照常等待起跑', (await get('?r=' + W2.id)).runner.state === 'waiting');
+  const R1 = await post('', { action: 'register', name: '誤觸', birthday: '2000-01-09', avatar: 'cat', course: null });
+  const R2 = await post('', { action: 'register', name: '剛建立', birthday: '2000-01-10', avatar: 'cat', course: null });
+  await post('?u=' + R1.id + '&t=' + R1.token, [loc(Date.now() - 500, 0)]); // 手機有在送點也一樣
+  await fetch(BASE + '/mock/age?id=' + R1.id + '&ms=' + 31 * 60e3 + '&keys=created');
+  await fetch(BASE + '/mock/purge');
+  check('建立 31 分鐘沒按開始 → 清理時刪除（就算手機有送點）', (await get('?r=' + R1.id)).error === 'not_found');
+  check('剛建立還沒按開始 → 清理時保留', (await get('?r=' + R2.id)).ok);
+  check('等待起跑中 → 清理時保留', (await get('?r=' + W2.id)).ok);
 
   console.log('8. 保留 12 小時');
   await fetch(BASE + '/mock/age?id=' + L.id + '&ms=' + 6 * 3600e3);

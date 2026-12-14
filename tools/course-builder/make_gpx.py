@@ -65,10 +65,13 @@ META = {
     "scb2027_42k": {"event": "2027 渣打臺北公益馬拉松", "date": "2027-01-10", "dist": "全程馬拉松 42K", "start": "凱達格蘭大道", "finish": "大直橋下"},
     "scb2027_21k": {"event": "2027 渣打臺北公益馬拉松", "date": "2027-01-10", "dist": "半程馬拉松 21K", "start": "凱達格蘭大道", "finish": "大直橋下"},
     "scb2027_12k": {"event": "2027 渣打臺北公益馬拉松", "date": "2027-01-10", "dist": "挑戰組 12K", "start": "凱達格蘭大道", "finish": "大佳河濱公園網球場"},
+    "wjs2027_42k": {"event": "2027 新北市萬金石馬拉松", "date": "2027-03-21", "dist": "全程馬拉松 42K", "start": "萬里翡翠灣（太平洋建設第二停車場）", "finish": "萬里翡翠灣（太平洋建設第二停車場）"},
 }
-SRC = {"tpe": "https://www.taipeicitymarathon.com/place-map.php", "scb": "https://www.scbmarathon.com/race-routes.html"}
+SRC = {"tpe": "https://www.taipeicitymarathon.com/place-map.php", "scb": "https://www.scbmarathon.com/race-routes.html",
+       "wjs": "https://wanjinshi-marathon.com.tw/%e7%ab%b6%e8%b3%bd%e8%b7%af%e7%b7%9a/"}
 
-routes = json.load(open(os.path.join(HERE, "routes.json"), encoding="utf-8"))
+# 第二個參數可指定其他路線檔（例：routes_wjs.json，北海岸另用一份路網）
+routes = json.load(open(os.path.join(HERE, sys.argv[2] if len(sys.argv) > 2 else "routes.json"), encoding="utf-8"))
 index = []
 for key, r in routes.items():
     pts = [tuple(p) for p in r["pts"]]
@@ -80,6 +83,11 @@ for key, r in routes.items():
     # 平滑（DEM 雜訊）
     ev = [max(0.0, e) if e is not None else 0.0 for e in ele]
     w = 6
+    # 隧道等路段（routes 的 "flat": [[起, 迄], ...] 公尺）：地形資料是山頂高度 → 用前後兩端高度直線內插
+    for f0, f1 in r.get("flat", []):
+        i0, i1 = max(0, int(f0 // 50) - 1), min(len(ev) - 1, int(f1 // 50) + 2)
+        for i in range(i0 + 1, i1):
+            ev[i] = ev[i0] + (ev[i1] - ev[i0]) * (i - i0) / (i1 - i0)
     ev = [sum(ev[max(0, i - w):i + w + 1]) / len(ev[max(0, i - w):i + w + 1]) for i in range(len(ev))]
     # 內插到原始節點
     def ele_at(d):
@@ -93,7 +101,7 @@ for key, r in routes.items():
     m = META[key]
     official = r["target"]
     measured = D[-1]
-    note = f"依官方路線文字說明，以 OpenStreetMap 道路繪製（非官方檔案）。官方距離 {official/1000:.4g} km，本檔量測 {measured/1000:.2f} km。海拔取自 SRTM 30m 地形資料，高架與橋梁路段為地面高度。"
+    note = f"依官方路線說明與路線圖，以 OpenStreetMap 道路繪製（非官方檔案）。官方距離 {official/1000:.4g} km，本檔量測 {measured/1000:.2f} km。海拔取自 SRTM 30m 地形資料，高架與橋梁路段為地面高度。"
     name = f"{m['event']} {m['dist']}"
     gpx = ['<?xml version="1.0" encoding="UTF-8"?>',
            '<gpx version="1.1" creator="race-course-builder" xmlns="http://www.topografix.com/GPX/1/1">',
@@ -109,7 +117,7 @@ for key, r in routes.items():
     index.append({"id": key, "event": m["event"], "date": m["date"], "distance": m["dist"],
                   "official_m": official, "measured_m": round(measured), "gain_m": round(gain),
                   "start": m["start"], "finish": m["finish"], "file": f"course/{fn}",
-                  "source": SRC[key[:3]], "note": "依官方路線說明繪製"})
+                  "source": SRC[key[:3]], "note": "依官方路線說明與路線圖繪製"})
     print(f"{key}: {len(pts)} 點, 量測 {measured/1000:.2f} km / 官方 {official/1000:.4g} km, 海拔 {min(ev):.0f}–{max(ev):.0f} m, 累積爬升約 {gain:.0f} m")
 
 json.dump({"generated": time.strftime("%Y-%m-%d"), "courses": index}, open(os.path.join(OUT, "courses.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2)

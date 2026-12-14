@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-11",
+  "generated": "2026-12-14",
   "courses": [
     {
       "id": "tpe2026_42k",
@@ -77,6 +77,21 @@
       "finish": "大佳河濱公園網球場",
       "file": "course/scb2027_12k.gpx",
       "source": "https://www.scbmarathon.com/race-routes.html",
+      "note": "依官方路線說明與路線圖繪製"
+    },
+    {
+      "id": "wjs2027_42k",
+      "event": "2027 新北市萬金石馬拉松",
+      "date": "2027-03-21",
+      "gun": "2027-03-21T06:00:00+08:00",
+      "distance": "全程馬拉松 42K",
+      "official_m": 42195,
+      "measured_m": 42195,
+      "gain_m": 72,
+      "start": "萬里翡翠灣（太平洋建設第二停車場）",
+      "finish": "萬里翡翠灣（太平洋建設第二停車場）",
+      "file": "course/wjs2027_42k.gpx",
+      "source": "https://wanjinshi-marathon.com.tw/%e7%ab%b6%e8%b3%bd%e8%b7%af%e7%b7%9a/",
       "note": "依官方路線說明與路線圖繪製"
     }
   ]

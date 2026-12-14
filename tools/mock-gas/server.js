@@ -64,7 +64,12 @@ const ctx = {
   LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
   Utilities: {
     getUuid: () => crypto.randomUUID(),
-    computeHmacSha256Signature: (v, k) => Array.from(crypto.createHmac('sha256', Buffer.from(k, 'utf8')).update(Buffer.from(v, 'utf8')).digest()).map((b) => (b > 127 ? b - 256 : b))
+    Charset: { UTF_8: 'UTF_8', US_ASCII: 'US_ASCII' },
+    // 模擬 Apps Script：沒指定 charset 時非拉丁字元會變成 '?'（12/9 實測：同字數中文名撞號）
+    computeHmacSha256Signature: (v, k, cs) => {
+      const enc = (s) => (cs === 'UTF_8' ? Buffer.from(s, 'utf8') : Buffer.from(String(s).replace(/[^\x00-\xff]/g, '?'), 'latin1'));
+      return Array.from(crypto.createHmac('sha256', enc(k)).update(enc(v)).digest()).map((b) => (b > 127 ? b - 256 : b));
+    }
   },
   ScriptApp: {
     getProjectTriggers: () => triggers,
@@ -135,9 +140,10 @@ http.createServer((req, res) => {
       if (u.pathname === '/mock/sim') return send(200, JSON.stringify(simulate(q)));
       if (u.pathname === '/mock/purge') { ctx.purge(); return send(200, '{"ok":true}'); }
       if (u.pathname === '/mock/dump') return send(200, JSON.stringify(Object.fromEntries(Object.entries(sheets).map(([k, s]) => [k, s.rows.slice(0, 60)])), null, 1));
-      if (u.pathname === '/mock/age') { // 把某跑者的時間往回推（測試逾時）：?id=&ms=
+      if (u.pathname === '/mock/age') { // 把某跑者的時間往回推（測試逾時）：?id=&ms=[&keys=started_at,gun]
         const sh = sheets.runners, H = vm.runInContext('RUN_HEADERS', ctx); // const 不會掛在 global 上
-        sh.rows.forEach((r) => { if (r[0] === q.id) ['updated', 'last_ts', 'created'].forEach((k) => { const i = H.indexOf(k); if (r[i]) r[i] = Number(r[i]) - Number(q.ms); }); });
+        const ks = q.keys ? String(q.keys).split(',') : ['updated', 'last_ts', 'created'];
+        sh.rows.forEach((r) => { if (r[0] === q.id) ks.forEach((k) => { const i = H.indexOf(k); if (r[i]) r[i] = Number(r[i]) - Number(q.ms); }); });
         cache.clear(); return send(200, '{"ok":true}');
       }
       let f = decodeURIComponent(u.pathname);
