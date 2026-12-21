@@ -26,7 +26,13 @@
   function save() { try { localStorage.setItem(LS, JSON.stringify(S.me)); } catch (e) { /* 忽略 */ } }
   // 一次性服務：分享結束後就忘掉名字、生日、角色，下次打開是全新的空白表單
   // （分享進行中才記住，中途關掉頁面還能接回計時畫面）
+  // 「這個分頁」按過繼續的分享 id：從 OwnTracks 切回來、頁面被重新載入時自動接回；
+  // 從多工視窗滑掉再打開＝新的分頁，sessionStorage 是空的 → 顯示空白表單（可按「接續剛剛的設定」）
+  const TAB_KEY = 'rt_tab_reg';
+  const tabReg = (id) => { try { if (id) sessionStorage.setItem(TAB_KEY, id); else sessionStorage.removeItem(TAB_KEY); } catch (e) { /* 忽略 */ } };
+  const tabHas = (id) => { try { return sessionStorage.getItem(TAB_KEY) === id; } catch (e) { return false; } };
   function forgetMe() {
+    tabReg(null);
     S.me = null; S.runner = null;
     try { localStorage.removeItem(LS); } catch (e) { /* 忽略 */ }
     T.raw.clear(); T.cursor = 1; T.epoch = null; T.sess = null; T.dist = null; T.pts = [];
@@ -104,6 +110,7 @@
     </div>
   </section>
   <main>
+    ${S.pendingReady && S.me ? `<div class="pending-ready" id="pendingReady"><span>剛剛有一個還沒按「開始」的分享（${esc(S.me.name || '')}）</span><button class="linkbtn" type="button" id="resumeReady">接續剛剛的設定</button></div>` : ''}
     <section class="card form">
       <label for="f_name">名字 <span class="req">*</span><span class="req-msg" id="f_nameReq" hidden>必填欄位</span></label>
       <input type="text" id="f_name" maxlength="20" autocomplete="nickname" placeholder="朋友會看到的名字" value="${esc(f.name)}">
@@ -122,6 +129,10 @@
     renderAvatars();
     renderCourseSum();
     renderFormBottom();
+    if ($('resumeReady')) $('resumeReady').onclick = () => {
+      S.pendingReady = false; prefillForm(); S.registered = true; tabReg(S.me.id); renderForm();
+      $('formBottom').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
 
     $('f_name').addEventListener('input', (e) => { f.name = e.target.value; formChanged(); });
     $('f_bd').addEventListener('change', (e) => { f.birthday = e.target.value; e.target.classList.toggle('empty', !f.birthday); formChanged(); });
@@ -239,7 +250,8 @@
       <h2>設定 OwnTracks <span class="muted small">（${esc(me.name)} 專屬）</span></h2>
       <ol class="steps">
         <li>還沒安裝？<a href="${PLAY_URL}" target="_blank" rel="noopener">到 Google Play 下載 OwnTracks</a></li>
-        <li>按「一鍵設定」，在 OwnTracks 按匯入（Import）<br><span class="muted small">不能一鍵設定時：複製連結 → OwnTracks 設定 → 連線：模式選 <b>HTTP</b>，URL 貼上</span></li>
+        <li>先在 OwnTracks 打開 <b>Preferences → Remote Control → Allow external configuration</b><br><span class="muted small">沒打開的話，一鍵設定會出現「External configuration loading is disabled」</span></li>
+        <li>按「一鍵設定」，在 OwnTracks 按匯入（Import）<br><span class="muted small">不能一鍵設定時：複製連結 → OwnTracks 設定 → 連線：模式選 <b>HTTP</b>，URL 貼上；再到 Advanced 把定位間隔（Locator interval）改 <b>10</b> 秒、打開 <b>Limit max locator frequency</b>，不然會 1～2 秒送一點、延遲越來越久</span></li>
         <li>回到 OwnTracks 主畫面，切到 <b>Move</b> 模式</li>
       </ol>
       <input type="text" readonly value="${esc(masked)}" aria-label="專屬追蹤連結（已隱藏金鑰）">
@@ -273,7 +285,7 @@
     return `<div class="ot-hint">${ICON('triangle-alert')}<div><b>還沒收到定位？依序試試：</b><ol>
       <li>打開 OwnTracks，確認右上角是 <b>Move</b> 模式</li>
       <li>在 OwnTracks 主畫面按上方的「上傳／回報位置」按鈕，手動送一次</li>
-      <li>還是不行：回來再按一次「一鍵設定」並匯入</li></ol></div></div>`;
+      <li>還是不行：確認 OwnTracks 已打開 Allow external configuration，回來再按一次「一鍵設定」並匯入</li></ol></div></div>`;
   }
 
   async function doRegister(btn) {
@@ -295,7 +307,8 @@
     save();
     S.runner = j.runner;
     if (j.resumed) { toast('你有進行中的分享，已直接接續'); renderHome(); return; }
-    S.registered = true;
+    S.registered = true; S.pendingReady = false; tabReg(j.id);
+    if ($('pendingReady')) $('pendingReady').remove();
     renderFormBottom();
     $('formBottom').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -632,6 +645,9 @@
     if (S.view === 'form' && S.registered) startPoll(4000, true);
   });
 
+  function blankForm() {
+    S.form = { name: '', birthday: '', avatar: AV_IDS[0], avatarImg: '', courseId: '' };
+  }
   function prefillForm() {
     const me = S.me || {}, r = S.runner;
     S.form = {
@@ -662,7 +678,11 @@
     if (S.me) {
       try {
         if (await loadLast()) {
-          if (S.runner.state === 'ready') { S.registered = true; renderForm(); return; }
+          if (S.runner.state === 'ready') {
+            if (tabHas(S.me.id)) { S.registered = true; renderForm(); return; }
+            // 沒按開始就把頁面關掉 → 重新打開給空白表單；舊的分享 30 分鐘後會被清掉
+            S.pendingReady = true; blankForm(); renderForm(); return;
+          }
           renderHome(); return;
         }
         forgetMe(); prefillForm(); // 後端已刪除（結束超過 12 小時）
