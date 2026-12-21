@@ -27,7 +27,7 @@
   // 一次性服務：分享結束後就忘掉名字、生日、角色，下次打開是全新的空白表單
   // （分享進行中才記住，中途關掉頁面還能接回計時畫面）
   // 「這個分頁」按過繼續的分享 id：從 OwnTracks 切回來、頁面被重新載入時自動接回；
-  // 從多工視窗滑掉再打開＝新的分頁，sessionStorage 是空的 → 顯示空白表單（可按「接續剛剛的設定」）
+  // 從多工視窗滑掉再打開＝新的分頁，sessionStorage 是空的 → 當作不要了，顯示空白表單
   const TAB_KEY = 'rt_tab_reg';
   const tabReg = (id) => { try { if (id) sessionStorage.setItem(TAB_KEY, id); else sessionStorage.removeItem(TAB_KEY); } catch (e) { /* 忽略 */ } };
   const tabHas = (id) => { try { return sessionStorage.getItem(TAB_KEY) === id; } catch (e) { return false; } };
@@ -110,7 +110,6 @@
     </div>
   </section>
   <main>
-    ${S.pendingReady && S.me ? `<div class="pending-ready" id="pendingReady"><span>剛剛有一個還沒按「開始」的分享（${esc(S.me.name || '')}）</span><button class="linkbtn" type="button" id="resumeReady">接續剛剛的設定</button></div>` : ''}
     <section class="card form">
       <label for="f_name">名字 <span class="req">*</span><span class="req-msg" id="f_nameReq" hidden>必填欄位</span></label>
       <input type="text" id="f_name" maxlength="20" autocomplete="nickname" placeholder="朋友會看到的名字" value="${esc(f.name)}">
@@ -129,10 +128,6 @@
     renderAvatars();
     renderCourseSum();
     renderFormBottom();
-    if ($('resumeReady')) $('resumeReady').onclick = () => {
-      S.pendingReady = false; prefillForm(); S.registered = true; tabReg(S.me.id); renderForm();
-      $('formBottom').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
 
     $('f_name').addEventListener('input', (e) => { f.name = e.target.value; formChanged(); });
     $('f_bd').addEventListener('change', (e) => { f.birthday = e.target.value; e.target.classList.toggle('empty', !f.birthday); formChanged(); });
@@ -307,8 +302,7 @@
     save();
     S.runner = j.runner;
     if (j.resumed) { toast('你有進行中的分享，已直接接續'); renderHome(); return; }
-    S.registered = true; S.pendingReady = false; tabReg(j.id);
-    if ($('pendingReady')) $('pendingReady').remove();
+    S.registered = true; tabReg(j.id);
     renderFormBottom();
     $('formBottom').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -645,9 +639,6 @@
     if (S.view === 'form' && S.registered) startPoll(4000, true);
   });
 
-  function blankForm() {
-    S.form = { name: '', birthday: '', avatar: AV_IDS[0], avatarImg: '', courseId: '' };
-  }
   function prefillForm() {
     const me = S.me || {}, r = S.runner;
     S.form = {
@@ -680,8 +671,8 @@
         if (await loadLast()) {
           if (S.runner.state === 'ready') {
             if (tabHas(S.me.id)) { S.registered = true; renderForm(); return; }
-            // 沒按開始就把頁面關掉 → 重新打開給空白表單；舊的分享 30 分鐘後會被清掉
-            S.pendingReady = true; blankForm(); renderForm(); return;
+            // 沒按開始就把頁面滑掉＝不要了 → 全部忘掉，重新打開是空白表單（舊的分享 30 分鐘後會被清掉）
+            forgetMe(); prefillForm(); renderForm(); return;
           }
           renderHome(); return;
         }

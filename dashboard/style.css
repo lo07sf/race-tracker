@@ -226,8 +226,6 @@ input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
 .runner.est .rm-halo { animation: rmPulse 1.6s ease-in-out infinite; }
 @keyframes rmPulse { 0%, 100% { opacity: .12; } 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .runner.est .rm-halo { animation: none; } }
-.pending-ready { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 10px 14px; border: 2px dashed var(--line, #999); border-radius: 12px; font-size: 14px; background: var(--surface-1); color: var(--text-primary); }
-.pending-ready .linkbtn { font-weight: 700; padding: 4px 0; min-height: 0; }
 .runner .rm-halo { position: absolute; inset: -10px; border-radius: 50%; background: var(--series-1); opacity: .22; }
 .runner .rm-tip { position: absolute; left: 50%; bottom: -9px; transform: translateX(-50%); border: 7px solid transparent; border-top-color: var(--series-1); border-bottom: 0; }
 .legend { display: flex; gap: 14px; align-items: center; font-size: 12px; color: var(--text-secondary); padding: 6px 14px 0; }
